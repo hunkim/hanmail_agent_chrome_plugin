@@ -1,0 +1,30 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>스토어 등록 붙여넣기 도우미</title><style>body{font-family:-apple-system,"Apple SD Gothic Neo",sans-serif;max-width:760px;margin:32px auto;padding:0 16px;color:#111}h2{margin-top:32px;font-size:18px}.f{border:1px solid #E0E0E0;border-radius:6px;padding:12px;margin:10px 0}.l{font-weight:700;font-size:14px;display:flex;justify-content:space-between;align-items:center}pre{white-space:pre-wrap;font:inherit;font-size:14px;margin:8px 0 0;color:#333}button{background:#1E84FF;color:#fff;border:0;border-radius:4px;padding:6px 14px;font-size:13px;cursor:pointer}button.ok{background:#2E9E5B}</style><h1 style="font-size:22px">크롬 웹 스토어 등록 붙여넣기 도우미</h1><p>[복사]를 누르고 대시보드의 같은 이름 칸에 붙여 넣으세요. "고르기·파일·체크"라고 적힌 항목은 직접 고릅니다.</p>
+<h2>1. 스토어 등록정보</h2>
+<div class="f"><div class="l"><span>설명</span><button>복사</button></div><pre>다음 메일(mail.daum.net) 왼쪽 메뉴에 &quot;Agent 분류함&quot;이 생깁니다. 받은메일함과 같은 모양이라 따로 배울 것이 없습니다.
+
+• 오늘 챙길 것 — 오늘·내일 마감인 메일과 답장이 필요한 메일
+• 마감·납부 — 납부일, 자동 결제일, 무료 체험 종료, 신청 마감을 날짜순으로
+• 구독관리 — 돈이 나가는 구독과 내 메일 주소에 연결된 서비스
+• 가계부 — 메일로 받은 영수증으로 이번 달 지출 정리, 표로 내보내기
+• 광고 모음 — 이름만 바꿔 오는 광고를 묶어 한 번에 휴지통으로(되돌리기 가능)
+
+오른쪽 아래 캐릭터를 누르고 &quot;어제 주문한 거 환불 요청 메일 써 줘&quot;처럼 시키면, 관련 메일을 찾아 메일쓰기 창에 받는사람·제목·본문을 채워 둡니다. 보내기는 직접 누릅니다.
+
+AI 기능(선택)은 사용자가 넣은 Upstage API 키로 Solar Mini 4.5를 호출합니다. 켜지 않으면 메일 내용은 브라우저 밖으로 나가지 않습니다.
+
+프로토타입입니다. 다음 메일 화면이 바뀌면 동작하지 않을 수 있습니다.</pre></div>
+<div class="f"><div class="l"><span>카테고리 (고르기)</span></div><pre>워크플로 및 계획</pre></div>
+<div class="f"><div class="l"><span>언어 (고르기)</span></div><pre>한국어</pre></div>
+<div class="f"><div class="l"><span>스토어 아이콘 (파일)</span></div><pre>icons/icon128.png</pre></div>
+<div class="f"><div class="l"><span>스크린샷 (파일 5장)</span></div><pre>store/screens/1-today.png, 2-due.png, 5-ads.png, 6-reply.png, 7-ask.png</pre></div>
+<h2>2. 개인 정보 보호</h2>
+<div class="f"><div class="l"><span>단일 목적</span><button>복사</button></div><pre>다음 메일 화면 안에서 사용자의 받은 메일을 기한·결제·구독·광고로 분류해 보여 주고, 사용자가 요청한 메일 초안을 메일쓰기 창에 채워 줍니다.</pre></div>
+<div class="f"><div class="l"><span>storage 권한 사유</span><button>복사</button></div><pre>설정(사용 여부, 캐릭터, 살펴볼 메일 수), 사용자가 입력한 Upstage API 키, AI 분류 결과 캐시를 이 브라우저에 저장합니다.</pre></div>
+<div class="f"><div class="l"><span>호스트 권한 사유</span><button>복사</button></div><pre>mail.daum.net: 다음 메일 화면에 메뉴와 메일함 화면을 넣고 메일쓰기 창을 채웁니다. cmail.daum.net: 로그인한 사용자의 메일 목록과 본문을 읽고, 사용자가 누른 경우 광고 메일을 휴지통으로 옮깁니다. api.upstage.ai: 사용자가 AI 기능을 켠 경우에만, 사용자의 API 키로 메일 분류와 초안 작성을 요청합니다.</pre></div>
+<div class="f"><div class="l"><span>원격 코드 사용 (고르기)</span></div><pre>아니요</pre></div>
+<div class="f"><div class="l"><span>데이터 사용 (체크)</span></div><pre>개인 커뮤니케이션 / 금융 및 결제 정보 / 인증 정보 + 아래 확인 항목 3개 모두</pre></div>
+<div class="f"><div class="l"><span>개인정보처리방침 URL</span><button>복사</button></div><pre>https://hunkim.github.io/hanmail-agent-privacy/</pre></div>
+<h2>3. 배포</h2>
+<div class="f"><div class="l"><span>공개 범위 (고르기)</span></div><pre>비공개 또는 일부 공개</pre></div>
+<div class="f"><div class="l"><span>지역 (고르기)</span></div><pre>대한민국</pre></div>
+<script>document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;await navigator.clipboard.writeText(b.closest(".f").querySelector("pre").textContent);b.textContent="복사됨";b.className="ok";});</script></html>
