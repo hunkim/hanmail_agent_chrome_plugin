@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>한메일 비서 데모</title>
+<style>
+  body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; background: #fff; color: #222; }
+  .top { height: 56px; border-bottom: 1px solid #e5e5e5; display: flex; align-items: center; padding: 0 24px; font-weight: 700; font-size: 18px; gap: 6px; }
+  .top span { color: #999; font-weight: 500; font-size: 13px; margin-left: 10px; }
+  .wrap { display: flex; }
+  .side { width: 200px; padding: 20px 24px; border-right: 1px solid #eee; min-height: calc(100vh - 57px); font-size: 14px; line-height: 2.2; color: #555; }
+  .side b { color: #111; }
+  .list { flex: 1; }
+  .row { display: flex; gap: 18px; padding: 13px 24px; border-bottom: 1px solid #f0f0f0; font-size: 14px; color: #444; }
+  .row .f { width: 120px; color: #111; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .d { margin-left: auto; color: #999; font-size: 12px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="top">다음 메일 <span>화면 예시 (실제 다음 메일이 아닙니다)</span></div>
+<div class="wrap">
+  <div class="side"><b>받은메일함</b><br>보낸메일함<br>임시보관함<br>청구서<br>쇼핑<br>프로모션<br>스팸함<br>휴지통</div>
+  <div class="list" id="list"></div>
+</div>
+<script>window.HMA = { startOpen: true };</script>
+<script src="../src/sample.js"></script>
+<script src="../src/engine.js"></script>
+<script src="../src/api.js"></script>
+<script src="../src/llm.js"></script>
+<script src="../src/ui.js"></script>
+<script>
+  document.getElementById('list').innerHTML = HMA.buildSample().slice(0, 16).map(function (m) {
+    var d = HMA.engine.parseTime(m.recvTime);
+    var row = document.createElement('div');
+    row.className = 'row';
+    var f = document.createElement('div'); f.className = 'f'; f.textContent = m.from.name;
+    var s = document.createElement('div'); s.textContent = m.subject;
+    var t = document.createElement('div'); t.className = 'd'; t.textContent = (d.getMonth() + 1) + '.' + d.getDate();
+    row.append(f, s, t);
+    return row.outerHTML;
+  }).join('');
+</script>
+<script src="../src/main.js"></script>
+</body>
+</html>

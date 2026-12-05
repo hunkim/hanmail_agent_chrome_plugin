@@ -1,0 +1,324 @@
+// 분류·추출 엔진. 규칙 기반이며 메일 내용을 외부로 보내지 않는다.
+(function () {
+  const HMA = (globalThis.HMA = globalThis.HMA || {});
+  const DAY = 86400000;
+
+  // ---------- 기본 도구 ----------
+  function parseTime(s) {
+    if (s instanceof Date) return s;
+    s = String(s || '');
+    return new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(8, 10) || 0, +s.slice(10, 12) || 0, +s.slice(12, 14) || 0);
+  }
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const dday = (date, now) => Math.round((startOfDay(date) - startOfDay(now)) / DAY);
+
+  function htmlToText(html) {
+    if (!html) return '';
+    if (typeof DOMParser !== 'undefined') {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      doc.querySelectorAll('style,script,head,title').forEach((n) => n.remove());
+      doc.querySelectorAll('br,td,th,tr,p,div,li').forEach((n) => n.append(' '));
+      return (doc.body ? doc.body.textContent : '').replace(/\s+/g, ' ').trim();
+    }
+    return html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function rootDomain(addr) {
+    const d = (String(addr || '').split('@')[1] || '').toLowerCase();
+    const n = /\.(co|or|ne|go|ac|re|pe)\.kr$/.test(d) ? 3 : 2;
+    return d.split('.').slice(-n).join('.');
+  }
+
+  const isAd = (m) => /^\s*[\(\[（]\s*광고\s*[\)\]）]/.test(m.subject || '') || m.folderId === 'PROMOTION';
+  const cleanSubject = (s) => String(s || '').replace(/^\s*[\(\[（]\s*광고\s*[\)\]）]\s*/, '').replace(/^[\s★☆▶■●◆\-~]+/, '').trim();
+
+  // ---------- 날짜·금액 추출 ----------
+  function extractDates(text, base) {
+    const out = [];
+    const push = (y, mo, d, index) => {
+      if (mo < 1 || mo > 12 || d < 1 || d > 31) return;
+      out.push({ date: new Date(y, mo - 1, d), index });
+    };
+    let m;
+    const full = /(20\d{2})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})\s*일?/g;
+    const taken = [];
+    while ((m = full.exec(text))) { push(+m[1], +m[2], +m[3], m.index); taken.push([m.index, m.index + m[0].length]); }
+    const inTaken = (i) => taken.some(([a, b]) => i >= a && i < b);
+    const guessYear = (mo, d) => {
+      let y = base.getFullYear();
+      const cand = new Date(y, mo - 1, d);
+      if (cand < new Date(base.getTime() - 45 * DAY)) y += 1;
+      return y;
+    };
+    const md = /(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일/g;
+    while ((m = md.exec(text))) if (!inTaken(m.index)) push(guessYear(+m[1], +m[2]), +m[1], +m[2], m.index);
+    const slash = /(?<![\d\/.])(\d{1,2})\/(\d{1,2})(?![\d\/])/g;
+    while ((m = slash.exec(text))) if (!inTaken(m.index)) push(guessYear(+m[1], +m[2]), +m[1], +m[2], m.index);
+    return out;
+  }
+
+  const DUE_WORDS = /만기일?|납부\s*기한|납부일|납기일?|결제\s*예정일|결제일|출금일|종료일?|만료일?|마감일?|갱신일|소멸\s*예정일?|까지|기한|부터\s*적용|적용일|체크인|출발|탑승|공연일|관람일|이용일|일시|도착/g;
+
+  function pickDate(text, base, { futureOnly = true } = {}) {
+    const dates = extractDates(text, base).filter((d) => !futureOnly || d.date >= new Date(startOfDay(base).getTime() - DAY));
+    if (!dates.length) return null;
+    const anchors = [];
+    let m;
+    DUE_WORDS.lastIndex = 0;
+    while ((m = DUE_WORDS.exec(text))) anchors.push(m.index);
+    let best = null;
+    for (const d of dates) for (const a of anchors) {
+      const dist = Math.abs(d.index - a);
+      if (dist <= 40 && (!best || dist < best.dist)) best = { date: d.date, dist };
+    }
+    if (best) return best.date;
+    return dates.sort((a, b) => a.date - b.date)[0].date;
+  }
+
+  function pickAmount(text) {
+    const re = /(\d{1,3}(?:,\d{3})+|\d{4,7})\s*원/g;
+    const hits = [];
+    let m;
+    while ((m = re.exec(text))) hits.push({ value: +m[1].replace(/,/g, ''), index: m.index });
+    if (!hits.length) return null;
+    const key = /총\s*결제\s*금액|최종\s*결제|결제\s*금액|청구\s*금액|납부\s*금액|납부하실\s*금액|합계|월\s*요금|이용\s*요금|구독료/g;
+    let best = null;
+    while ((m = key.exec(text))) for (const h of hits) {
+      const dist = h.index - m.index;
+      if (dist >= 0 && dist <= 40 && (!best || dist < best.dist)) best = { value: h.value, dist };
+    }
+    return best ? best.value : hits[0].value;
+  }
+
+  // ---------- 기한 규칙 ----------
+  const RULES = [
+    { type: 'loan', label: '대출 만기', re: /대출[^.]{0,12}만기|만기\s*도래|만기\s*안내/ },
+    { type: 'price', label: '요금 인상', re: /(요금|가격|구독료|이용료|멤버십\s*가격)[^.]{0,8}(인상|변경|조정)/ },
+    { type: 'trial', label: '무료 체험 종료', re: /(무료\s*체험|체험\s*기간|무료\s*이용)[^.]{0,12}(종료|만료|끝)|free trial/i },
+    { type: 'renew', label: '자동 갱신', re: /자동\s*갱신|정기\s*결제\s*(예정|안내)|갱신\s*예정|결제\s*예정\s*안내|자동\s*연장/ },
+    { type: 'expire', label: '소멸·만료', re: /(포인트|쿠폰|마일리지|적립금|캐시)[^.]{0,10}(소멸|만료)|소멸\s*예정|유효\s*기간\s*만료|(도메인|인증서|보험|여권|면허)[^.]{0,10}만료/ },
+    { type: 'bill', label: '납부·청구', re: /납부|청구서|청구\s*금액|이용\s*대금|명세서|고지서|자동\s*이체|요금\s*(안내|청구)/ },
+    { type: 'apply', label: '신청 마감', re: /(신청|접수|등록|제출|응모|수강)\s*(마감|기한|기간)|까지\s*(신청|제출|등록)/ },
+    { type: 'booking', label: '예약 일정', re: /예약\s*(확인|확정|완료)|예매\s*(완료|내역|확인)|e-?티켓|탑승권|체크인\s*안내|일정\s*안내/i },
+  ];
+  const SECURE_RE = /보안\s*메일|암호화된|생년월일\s*6자리|secure mail/i;
+
+  // ---------- 결제·배송 ----------
+  const PAY_RE = /주문|결제|구매|영수증|receipt|order|invoice|payment|승인\s*내역/i;
+  const PG_RE = /나이스|nice|이니시스|inicis|토스페이먼츠|kcp|다날|페이코|payco|카카오페이|네이버페이/i;
+  const NOT_PURCHASE = /결제\s*예정|요금\s*(인상|변경)|명세서|청구서|취소|환불/;
+
+  // ---------- 서비스 사전 ----------
+  // manage 주소는 각 서비스의 공식 구독·계정 관리 화면이다.
+  const BRANDS = [
+    { re: /netflix/, name: '넷플릭스', manage: 'https://www.netflix.com/cancelplan', sub: true },
+    { re: /youtube|google/, name: 'Google · YouTube', manage: 'https://www.youtube.com/paid_memberships', sub: false },
+    { re: /apple/, name: 'Apple', manage: 'https://apps.apple.com/account/subscriptions', sub: false },
+    { re: /spotify/, name: 'Spotify', manage: 'https://www.spotify.com/account/overview/', sub: true },
+    { re: /disneyplus|disney/, name: '디즈니+', manage: 'https://www.disneyplus.com/account', sub: true },
+    { re: /coupang/, name: '쿠팡', manage: 'https://www.coupang.com', sub: false },
+    { re: /naver/, name: '네이버', manage: 'https://www.naver.com', sub: false },
+    { re: /tving/, name: '티빙', manage: 'https://www.tving.com', sub: true },
+    { re: /wavve/, name: '웨이브', manage: 'https://www.wavve.com', sub: true },
+    { re: /millie/, name: '밀리의서재', manage: 'https://www.millie.co.kr', sub: true },
+    { re: /melon/, name: '멜론', manage: 'https://www.melon.com', sub: true },
+    { re: /notion/, name: 'Notion', manage: 'https://www.notion.so', sub: true },
+    { re: /openai|chatgpt/, name: 'ChatGPT', manage: 'https://chatgpt.com', sub: true },
+    { re: /adobe/, name: 'Adobe', manage: 'https://account.adobe.com/plans', sub: true },
+    { re: /microsoft/, name: 'Microsoft', manage: 'https://account.microsoft.com/services', sub: false },
+    { re: /kt\.com/, name: 'KT', manage: 'https://www.kt.com', sub: false },
+    { re: /gabia/, name: '가비아', manage: 'https://www.gabia.com', sub: false },
+  ];
+  const SUB_RE = /구독|멤버십|정기\s*결제|membership|subscription|프리미엄|premium|와우\s*회원|월\s*이용권/i;
+  const SIGNUP_RE = /가입[^.]{0,6}(환영|완료|축하)|환영합니다|welcome|회원\s*가입|이메일\s*인증|계정\s*(생성|확인)/i;
+
+  // ---------- 광고 묶기 ----------
+  function bigrams(s) {
+    const t = cleanSubject(s).replace(/[^가-힣a-zA-Z]/g, '');
+    const set = new Set();
+    for (let i = 0; i < t.length - 1; i++) set.add(t.slice(i, i + 2));
+    return set;
+  }
+  function similarity(a, b) {
+    if (!a.size || !b.size) return 0;
+    let inter = 0;
+    for (const x of a) if (b.has(x)) inter++;
+    return inter / Math.min(a.size, b.size);
+  }
+  function clusterAds(ads, softIds = new Set()) {
+    const groups = [];
+    for (const m of ads) {
+      const g = bigrams(m.subject);
+      let home = null, best = 0;
+      for (const c of groups) {
+        const s = Math.max(...c.grams.map((x) => similarity(g, x)));
+        if (s > best) { best = s; home = c; }
+      }
+      if (home && best >= 0.5) { home.mails.push(m); home.grams.push(g); }
+      else groups.push({ mails: [m], grams: [g] });
+    }
+    return groups.map((c, i) => {
+      const senders = new Set(c.mails.map((m) => m.from.addr || m.from.name));
+      const latest = c.mails.reduce((a, b) => (parseTime(a.recvTime) > parseTime(b.recvTime) ? a : b));
+      return {
+        key: 'c' + i + '_' + latest.id,
+        title: cleanSubject(latest.subject),
+        count: c.mails.length,
+        senders: senders.size,
+        senderNames: [...new Set(c.mails.map((m) => m.from.name || m.from.addr))].slice(0, 4),
+        size: c.mails.reduce((s, m) => s + (m.size || 0), 0),
+        ids: c.mails.map((m) => m.id),
+        folders: Object.fromEntries(c.mails.map((m) => [m.id, m.folderId])),
+        latest: parseTime(latest.recvTime),
+        soft: c.mails.every((m) => softIds.has(m.id)),
+      };
+    }).sort((a, b) => b.count - a.count || b.latest - a.latest);
+  }
+
+  // ---------- 본문이 필요한 메일 고르기 ----------
+  function needsBody(mails, now) {
+    return mails
+      .filter((m) => !isAd(m) && now - parseTime(m.recvTime) < 120 * DAY)
+      .slice(0, 120)
+      .map((m) => m.id);
+  }
+
+  // ---------- 전체 분석 ----------
+  const LABELS = Object.fromEntries(RULES.map((r) => [r.type, r.label]));
+  const MONEY_TYPES = ['bill', 'renew', 'price', 'trial', 'loan'];
+  const parseIso = (v) => { const [y, mo, d] = v.split('-').map(Number); return new Date(y, mo - 1, d); };
+  const tidyName = (v) => String(v || '').replace(/\(주\)|주식회사|㈜/g, '').trim();
+
+  // llm: 메일 id → AI 분류 결과. 있으면 규칙보다 우선하고, 없으면 규칙만으로 판단한다.
+  function analyze(mails, now = new Date(), llm = null) {
+    const L = (m) => (llm && llm[m.id]) || null;
+    const fullText = (m) => (m.subject || '') + ' ' + (m.text || '');
+    const live = mails.filter((m) => !['SPAM', 'TRASH', 'SENT', 'DRAFT', 'MINE'].includes(m.folderId));
+    // 광고 표시는 없지만 AI가 광고로 본 메일. 보안메일은 광고로 넘기지 않는다.
+    const softAd = (m) => !isAd(m) && !!L(m) && L(m).cat === 'ad' && !SECURE_RE.test(fullText(m));
+    const softIds = new Set(live.filter(softAd).map((m) => m.id));
+    const ads = live.filter((m) => isAd(m) || softIds.has(m.id));
+    const rest = live.filter((m) => !isAd(m) && !softIds.has(m.id));
+
+    const deadlines = [];
+    const purchases = [];
+    const deliveries = [];
+    const replies = [];
+    const svc = new Map();
+    let aiCount = 0;
+
+    const touch = (m) => {
+      const domain = rootDomain(m.from.addr) || (m.from.name || '알 수 없음');
+      if (!svc.has(domain)) {
+        const brand = BRANDS.find((b) => b.re.test(domain));
+        svc.set(domain, {
+          domain, name: brand ? brand.name : (m.from.name || domain), manage: brand ? brand.manage : null,
+          knownSub: !!(brand && brand.sub), count: 0, adCount: 0, last: new Date(0), kinds: new Set(), monthly: null, sampleId: m.id, sampleFolder: m.folderId,
+        });
+      }
+      const s = svc.get(domain);
+      s.count++;
+      const t = parseTime(m.recvTime);
+      if (t > s.last) { s.last = t; s.sampleId = m.id; s.sampleFolder = m.folderId; }
+      return s;
+    };
+
+    for (const m of ads) { const s = touch(m); s.adCount++; s.kinds.add('ad'); }
+
+    for (const m of rest) {
+      const recv = parseTime(m.recvTime);
+      const text = fullText(m);
+      const s = touch(m);
+      const secure = SECURE_RE.test(text);
+      const ai = L(m);
+      if (ai) aiCount++;
+
+      // 기한
+      const rule = RULES.find((r) => r.re.test(m.subject || '')) || RULES.find((r) => r.re.test(text.slice(0, 600)));
+      let type = rule ? rule.type : null;
+      if (ai && !secure) type = LABELS[ai.cat] ? ai.cat : null;
+      if (type) {
+        let date = null, amount = null;
+        if (!secure) {
+          date = ai && ai.due ? parseIso(ai.due) : pickDate(text, recv);
+          amount = (ai && ai.amount) || (MONEY_TYPES.includes(type) ? pickAmount(text) : null);
+        }
+        const d = date ? dday(date, now) : null;
+        const fresh = now - recv < 45 * DAY;
+        if ((date && d >= -7) || (!date && fresh)) {
+          deadlines.push({
+            id: m.id, folderId: m.folderId, type, label: LABELS[type], sender: s.name, subject: m.subject,
+            date, dday: d, amount, secure, recv, sum: ai && !secure ? ai.sum : '', ai: !!ai,
+          });
+        }
+        if (type === 'bill' || type === 'loan') s.kinds.add('bill');
+        if (type === 'renew' || type === 'price' || type === 'trial') {
+          s.kinds.add('sub');
+          if (amount) s.monthly = amount;
+        }
+      }
+
+      // 결제
+      const rulePay = PAY_RE.test(m.subject || '') && !NOT_PURCHASE.test(m.subject || '');
+      const isPay = !secure && (ai ? (ai.cat === 'purchase' || (ai.cat === 'delivery' && !!ai.amount && rulePay)) : rulePay);
+      if (isPay) {
+        const amount = (ai && ai.amount) || pickAmount(text);
+        if (amount) {
+          const viaPg = PG_RE.test(m.from.name || '') || PG_RE.test(m.from.addr || '');
+          const mm = /([가-힣A-Za-z0-9]+)\s*(?:\(주\))?\s*에서\s*결제/.exec(m.subject || '');
+          const merchant = viaPg ? tidyName((ai && ai.merchant) || (mm && mm[1]) || s.name) : s.name;
+          purchases.push({ id: m.id, folderId: m.folderId, merchant, amount, time: recv, viaPg, subject: m.subject, sum: ai ? ai.sum : '' });
+          s.kinds.add('pay');
+          if ((ai ? ai.sub : SUB_RE.test(text.slice(0, 400))) || s.knownSub) { s.kinds.add('sub'); s.monthly = amount; }
+        }
+      }
+      if (!secure && (isPay || (ai && ai.cat === 'delivery'))) {
+        const arrive = ai ? (ai.arrive ? parseIso(ai.arrive) : null) : (/도착\s*(보장|예정)|배송\s*예정/.test(text) ? pickDate(text, recv) : null);
+        if (arrive && dday(arrive, now) >= 0 && dday(arrive, now) <= 10) {
+          deliveries.push({ id: m.id, folderId: m.folderId, merchant: s.name, date: arrive, dday: dday(arrive, now), subject: m.subject });
+        }
+      }
+
+      if (ai && ai.reply) replies.push({ id: m.id, folderId: m.folderId, sender: m.from.name || s.name, subject: m.subject, sum: ai.sum, recv });
+      if (ai && ai.sub && !secure) s.kinds.add('sub');
+      if (SIGNUP_RE.test(m.subject || '')) s.kinds.add('account');
+      if (!s.kinds.size) s.kinds.add('account');
+    }
+
+    // 같은 구매가 판매자 메일과 결제 대행사 메일로 두 번 오는 경우를 하나로 합친다.
+    purchases.sort((a, b) => a.time - b.time);
+    const merged = [];
+    for (const p of purchases) {
+      const dup = merged.find((q) => q.amount === p.amount && Math.abs(q.time - p.time) < 2 * 3600000);
+      if (dup) { dup.dupes = (dup.dupes || 1) + 1; if (dup.viaPg && !p.viaPg) { dup.merchant = p.merchant; dup.id = p.id; dup.folderId = p.folderId; } }
+      else merged.push({ ...p });
+    }
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const monthItems = merged.filter((p) => p.time >= monthStart).sort((a, b) => b.time - a.time);
+    const recentItems = merged.filter((p) => now - p.time < 31 * DAY).sort((a, b) => b.time - a.time);
+
+    deadlines.sort((a, b) => (a.date ? a.date.getTime() : Infinity) - (b.date ? b.date.getTime() : Infinity) || b.recv - a.recv);
+
+    const services = [...svc.values()].map((s) => {
+      const kind = s.kinds.has('sub') ? 'sub' : s.kinds.has('bill') ? 'bill' : s.kinds.has('pay') ? 'pay' : (s.kinds.has('account') ? 'account' : 'ad');
+      return { ...s, kind, kinds: [...s.kinds] };
+    }).filter((s) => !(PG_RE.test(s.name) || PG_RE.test(s.domain)) || s.kind === 'sub' || /naver|kakao/.test(s.domain))
+      .sort((a, b) => b.last - a.last);
+
+    const campaigns = clusterAds(ads, softIds);
+    return {
+      now, total: live.length,
+      deadlines,
+      ads: { total: ads.length, campaigns, size: ads.reduce((s, m) => s + (m.size || 0), 0), share: live.length ? ads.length / live.length : 0 },
+      services,
+      subs: services.filter((s) => s.kind === 'sub'),
+      subMonthly: services.filter((s) => s.kind === 'sub' && s.monthly).reduce((a, s) => a + s.monthly, 0),
+      purchases: recentItems, monthTotal: monthItems.reduce((a, p) => a + p.amount, 0), monthCount: monthItems.length,
+      deliveries: deliveries.sort((a, b) => a.date - b.date),
+      replies: replies.sort((a, b) => b.recv - a.recv),
+      ai: { count: aiCount, soft: softIds.size },
+    };
+  }
+
+  HMA.engine = { analyze, needsBody, htmlToText, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
+})();
