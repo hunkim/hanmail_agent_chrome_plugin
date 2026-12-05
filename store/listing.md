@@ -56,7 +56,7 @@ AI 기능(선택)은 사용자가 넣은 Upstage API 키로 Solar Mini 4.5를 �
 - 판매·목적 외 사용·신용 평가 사용 없음: 세 항목 모두 확인
 
 **개인정보처리방침 URL**
-`store/privacy.md` 내용을 공개 주소에 올린 뒤 그 주소를 넣습니다(이메일 내용을 다루므로 필수).
+https://hunkim.github.io/hanmail-agent-privacy/ (공개 저장소 `hunkim/hanmail-agent-privacy`의 GitHub Pages. 원문은 `store/privacy.md`)
 
 ## 배포 탭
 
