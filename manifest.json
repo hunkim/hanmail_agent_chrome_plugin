@@ -1,16 +1,49 @@
 {
   "manifest_version": 3,
-  "name": "한메일 비서 (프로토타입)",
-  "version": "0.2.0",
-  "description": "다음 메일에서 놓치면 손해 보는 메일을 먼저 알려 주고, 광고를 한 번에 치우고, 가입·구독 현황을 보여 줍니다. AI 분류는 설정에서 켤 때만 동작합니다.",
-  "permissions": ["storage"],
-  "background": { "service_worker": "src/background.js" },
+  "name": "한메일 Agent 분류함 (프로토타입)",
+  "version": "0.3.0",
+  "description": "다음 메일 왼쪽 메뉴에 Agent 분류함을 더합니다. 오늘 챙길 메일, 마감·납부, 구독관리, 가계부, 광고 모음을 메일함처럼 보여 주고, 시킨 메일을 보내기 직전까지 써 둡니다.",
+  "permissions": [
+    "storage"
+  ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
   "content_scripts": [
     {
-      "matches": ["https://mail.daum.net/*"],
-      "js": ["src/sample.js", "src/engine.js", "src/api.js", "src/llm.js", "src/ui.js", "src/main.js"],
+      "matches": [
+        "https://mail.daum.net/*"
+      ],
+      "js": [
+        "src/sample.js",
+        "src/engine.js",
+        "src/api.js",
+        "src/llm.js",
+        "src/compose.js",
+        "src/ui.js",
+        "src/main.js"
+      ],
       "run_at": "document_idle"
     }
   ],
-  "host_permissions": ["https://mail.daum.net/*", "https://cmail.daum.net/*", "https://api.upstage.ai/*"]
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "assets/*.png"
+      ],
+      "matches": [
+        "https://mail.daum.net/*"
+      ]
+    }
+  ],
+  "host_permissions": [
+    "https://mail.daum.net/*",
+    "https://cmail.daum.net/*",
+    "https://api.upstage.ai/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
 }

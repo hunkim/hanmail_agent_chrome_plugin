@@ -106,6 +106,39 @@
         m.push(mail('PROMOTION', s, `news@${slug}.co.kr`, subject, ago((k++ % 12), 9 + (k % 9), (k * 7) % 60), ''));
       }
     }
+    m.push(mail('SHOPPING', '오늘의책상', 'help@todaydesk.example', '[오늘의책상] 주문이 완료되었습니다 (주문번호 TD-10482)', ago(1, 14, 12),
+      '주문해 주셔서 감사합니다. 주문번호 TD-10482 주문 상품 원목 모니터 받침대 1개 결제 금액 89,000원 카드 결제. 교환과 환불 문의는 이 메일로 회신해 주세요.', { read: true }));
     return m.sort((a, b) => (a.recvTime < b.recvTime ? 1 : -1));
+  };
+
+  // AI를 켜지 않은 샘플 화면에서도 답장과 시키기를 볼 수 있도록 미리 써 둔 결과.
+  const R = (sum) => ({ cat: 'personal', due: null, arrive: null, amount: null, merchant: null, sub: false, reply: true, sum });
+  HMA.sampleLlm = function (mails) {
+    const out = {};
+    for (const x of mails) {
+      if (/전세 계약 갱신/.test(x.subject)) out[x.id] = R('갱신할지 알려 달라고 해요');
+      else if (/동창 모임/.test(x.subject)) out[x.id] = R('모임 장소를 어디로 할지 물어봐요');
+    }
+    return out;
+  };
+  HMA.sampleDrafts = {
+    reply(mail) {
+      if (/전세 계약 갱신/.test(mail.subject)) return [
+        { label: '갱신할게요', body: '안녕하세요.\n\n전세 계약은 갱신하려고 합니다. 임대인께 전달 부탁드립니다.\n갱신 조건에 달라지는 점이 있으면 알려 주세요.\n\n감사합니다.' },
+        { label: '갱신하지 않을게요', body: '안녕하세요.\n\n전세 계약은 갱신하지 않고 만기에 맞춰 이사하려고 합니다.\n보증금 반환 일정과 필요한 절차를 안내해 주시면 감사하겠습니다.\n\n감사합니다.' },
+        { label: '조건부터 물어볼게요', body: '안녕하세요.\n\n갱신 여부를 정하기 전에 갱신 조건을 먼저 확인하고 싶습니다.\n보증금과 계약 기간에 달라지는 점이 있는지 알려 주시면 곧 답을 드리겠습니다.\n\n감사합니다.' },
+      ];
+      return [
+        { label: '강남이 좋아요', body: '지훈아, 나는 강남이 편해.\n시간 정해지면 알려 줘. 예약 고마워!' },
+        { label: '합정이 좋아요', body: '지훈아, 나는 합정이 편해.\n시간 정해지면 알려 줘. 예약 고마워!' },
+        { label: '어디든 괜찮아요', body: '지훈아, 나는 어디든 괜찮아.\n다른 친구들 편한 쪽으로 정해 줘. 예약 고마워!' },
+      ];
+    },
+    command(text, mails) {
+      if (!/메일|답장|써/.test(text)) return { unsupported: true };
+      const mail = mails.find((x) => /오늘의책상/.test(x.from.name));
+      if (!mail) return { notFound: true };
+      return { mail, subject: '[환불 요청] 주문번호 TD-10482', body: '안녕하세요, 오늘의책상 고객센터 담당자님.\n\n어제 주문한 상품의 환불을 요청드립니다.\n\n주문번호: TD-10482\n주문 상품: 원목 모니터 받침대 1개\n결제 금액: 89,000원 (카드 결제)\n환불 사유: [환불 사유를 적어 주세요]\n\n결제한 수단으로 환불 부탁드리며, 반품이 필요하면 절차를 안내해 주시기 바랍니다.\n\n감사합니다.' };
+    },
   };
 })();

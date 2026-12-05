@@ -1,70 +1,124 @@
-// 패널을 페이지에 붙이고 데이터를 불러와 화면을 갱신한다.
+// 다음 메일 화면에 Agent 분류함과 둥둥이를 붙이고, 누르는 동작을 처리한다.
 (function () {
   const HMA = globalThis.HMA;
   if (!HMA || document.getElementById('hma-root')) return;
 
-  const STORE = 'hma.v1';
-  const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch (e) { return {}; } })();
-  const canLive = location.hostname === 'mail.daum.net';
+  const hasExt = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id;
+  HMA.asset = (p) => (hasExt ? chrome.runtime.getURL(p) : (HMA.assetBase || '../') + p);
+  const isLive = location.hostname === 'mail.daum.net';
+  const STORE = 'hma.v2', CACHE = 'hma.mails', READING = 'hma.reading';
+  const read = (s, k) => { try { return JSON.parse(s.getItem(k) || 'null'); } catch (e) { return null; } };
+  const saved = read(localStorage, STORE) || {};
 
   const st = {
-    open: !!HMA.startOpen, tab: 'today', canLive,
-    mode: canLive && saved.mode !== 'sample' ? 'live' : 'sample',
+    open: false, tab: 'today', mode: isLive ? 'live' : 'sample',
     loading: true, progress: '', error: null, data: null,
     done: new Set(saved.done || []), adSel: new Set(), toast: null, lastMove: null,
-    cfg: { enabled: false, key: '' }, aiNote: '',
+    cfg: { enabled: false, key: '' }, aiOn: false, aiNote: '',
+    prefs: { show: saved.show !== false, ch: saved.ch || 'nolgu', count: saved.count || 500, seenIntro: !!saved.seenIntro },
+    dueFilter: 'all', subOpen: null, pop: null, askText: '', draft: null, reading: null, demo: null, composeMock: null,
+    rect: { left: 251, top: 71 },
   };
-  const persist = () => { try { localStorage.setItem(STORE, JSON.stringify({ mode: st.mode, done: [...st.done] })); } catch (e) {} };
+  const persist = () => { try { localStorage.setItem(STORE, JSON.stringify({ done: [...st.done], ...st.prefs })); } catch (e) {} };
 
+  // ---------- 화면에 붙이기 ----------
   const host = document.createElement('div');
   host.id = 'hma-root';
   const shadow = host.attachShadow({ mode: 'open' });
   const style = document.createElement('style');
   style.textContent = HMA.ui.CSS;
-  const mount = document.createElement('div');
-  shadow.append(style, mount);
+  const root = document.createElement('div');
+  root.className = 'root';
+  const vMount = document.createElement('div'), fMount = document.createElement('div'), mMount = document.createElement('div');
+  root.append(vMount, fMount, mMount);
+  shadow.append(style, root);
   document.documentElement.append(host);
 
-  function paint() {
+  const pageStyle = document.createElement('style');
+  pageStyle.id = 'hma-page-css';
+  pageStyle.textContent = HMA.ui.PAGE_CSS;
+  document.head.append(pageStyle);
+
+  function measure() {
+    const header = document.querySelector('header.doc-header, .doc-header');
+    const nav = document.querySelector('nav.doc-gnb, .doc-gnb');
+    st.rect = { top: header ? Math.round(header.getBoundingClientRect().bottom) : 71, left: nav ? Math.round(nav.getBoundingClientRect().right) : 251 };
+  }
+
+  let menuHtml = '';
+  function paintMenu() {
+    const snb = document.querySelector('.snb_mail');
+    if (!snb) return;
+    let el = document.getElementById('hma-menu');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'hma-menu';
+      el.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-hma]');
+        if (!b) return;
+        ev.preventDefault(); ev.stopPropagation();
+        act(b.dataset.hma, b.dataset, ev);
+      });
+      const first = snb.querySelector('.menu_group');
+      if (first) first.after(el); else snb.prepend(el);
+      menuHtml = '';
+    }
+    const html = HMA.ui.menu(st);
+    if (html !== menuHtml) { el.innerHTML = html; menuHtml = html; }
+    document.body.classList.toggle('hma-open', st.open && st.tab !== 'settings' && st.tab !== 'compose');
+  }
+  function paintView() {
     const sc = shadow.querySelector('[data-scroll]');
     const top = sc ? sc.scrollTop : 0;
-    mount.innerHTML = HMA.ui.render(st);
+    measure();
+    vMount.innerHTML = HMA.ui.view(st);
     const sc2 = shadow.querySelector('[data-scroll]');
     if (sc2) sc2.scrollTop = top;
   }
+  const paintFloat = () => { fMount.innerHTML = HMA.ui.float(st); };
+  const paintModal = () => { mMount.innerHTML = HMA.ui.demo(st); };
+  function paint() { paintMenu(); paintView(); paintFloat(); paintModal(); }
 
   let toastTimer;
   function toast(text, undo) {
     st.toast = { text, undo: !!undo };
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { st.toast = null; paint(); }, undo ? 9000 : 3500);
-    paint();
+    toastTimer = setTimeout(() => { st.toast = null; paintFloat(); }, undo ? 9000 : 4500);
+    paintFloat();
   }
 
+  // ---------- 메일 불러오기와 분석 ----------
   let mailsCache = [];
   let llmCache = null;
   const pickAds = () => new Set(st.data.ads.campaigns.filter((c) => !c.soft).map((c) => c.key));
-  async function load() {
+
+  async function fetchMails(force) {
+    if (st.mode === 'sample') return HMA.buildSample();
+    const c = !force && read(sessionStorage, CACHE);
+    if (c && c.count === st.prefs.count && Date.now() - c.t < 15 * 60000) return c.mails;
+    const mails = await HMA.api.list(st.prefs.count);
+    const ids = HMA.engine.needsBody(mails, new Date());
+    const bodies = await HMA.api.bodies(ids, (a, b) => { st.progress = `메일 ${b}통 가운데 ${a}통을 읽었어요`; paintView(); });
+    for (const m of mails) if (bodies[m.id] != null) m.text = HMA.engine.htmlToText(bodies[m.id]);
+    try { sessionStorage.setItem(CACHE, JSON.stringify({ t: Date.now(), count: st.prefs.count, mails: mails.map((m) => (m.text ? { ...m, text: m.text.slice(0, 1500) } : m)) })); } catch (e) {}
+    return mails;
+  }
+
+  async function load(force) {
     st.loading = true; st.error = null; st.progress = '편지함을 살펴보는 중이에요'; paint();
     try {
-      let mails;
-      if (st.mode === 'sample') {
-        mails = HMA.buildSample();
-      } else {
-        mails = await HMA.api.list();
-        const ids = HMA.engine.needsBody(mails, new Date());
-        const bodies = await HMA.api.bodies(ids, (a, b) => { st.progress = `메일 ${b}통 가운데 ${a}통을 읽었어요`; paint(); });
-        for (const m of mails) if (bodies[m.id] != null) m.text = HMA.engine.htmlToText(bodies[m.id]);
-      }
+      const mails = await fetchMails(force);
       mailsCache = mails;
       llmCache = null; st.aiNote = '';
-      if (st.cfg.enabled && st.cfg.key) {
+      st.aiOn = !!(st.cfg.enabled && st.cfg.key);
+      if (st.aiOn) {
         const targets = mails.filter((m) => !HMA.engine.isAd(m) && m.text != null);
-        st.progress = 'AI가 메일을 분류하는 중이에요'; paint();
-        const out = await HMA.llm.classify(targets, { key: st.cfg.key, onProgress: (a, b) => { st.progress = `AI가 ${b}통 가운데 ${a}통을 분류했어요`; paint(); } });
+        st.progress = 'AI가 메일을 분류하는 중이에요'; paintView();
+        const out = await HMA.llm.classify(targets, { key: st.cfg.key, onProgress: (a, b) => { st.progress = `AI가 ${b}통 가운데 ${a}통을 분류했어요`; paintView(); } });
         llmCache = out.result;
         if (out.failed) st.aiNote = `${out.failed}통은 AI 분류에 실패해 규칙으로 분류했어요. ${out.error ? out.error.message : ''}`;
-        else st.aiNote = `AI가 ${Object.keys(out.result).length}통을 분류했어요. 새로 보낸 메일은 ${out.fresh}통이에요.`;
+      } else if (st.mode === 'sample' && HMA.sampleLlm) {
+        llmCache = HMA.sampleLlm(mails);
       }
       st.data = HMA.engine.analyze(mails, new Date(), llmCache);
       st.adSel = pickAds();
@@ -73,12 +127,38 @@
     }
     st.loading = false; paint();
   }
-
   function reanalyze() {
     st.data = HMA.engine.analyze(mailsCache, new Date(), llmCache);
     st.adSel = pickAds();
   }
 
+  // ---------- 화면 열고 닫기 ----------
+  function openTab(tab) {
+    st.open = true; st.tab = tab;
+    if (st.pop === 'reading') st.pop = null;
+    paint();
+    const sc = shadow.querySelector('[data-scroll]');
+    if (sc) sc.scrollTop = 0;
+  }
+  function closeView() { if (!st.open) return; st.open = false; paintMenu(); paintView(); }
+
+  function openMail(id, folder) {
+    if (st.mode === 'sample') { toast('샘플 메일이라 열 수 없어요'); return; }
+    const item = st.data && st.data.deadlines.find((x) => x.id === id);
+    if (item) {
+      const svc = st.data.services.find((s) => s.name === item.sender);
+      try { sessionStorage.setItem(READING, JSON.stringify({ ...item, manage: svc ? svc.manage : null })); } catch (e) {}
+    } else sessionStorage.removeItem(READING);
+    location.assign(`https://mail.daum.net/top/${encodeURIComponent(folder || 'INBOX')}/${encodeURIComponent(id)}`);
+  }
+  function restoreReading() {
+    const r = read(sessionStorage, READING);
+    if (!r || !location.href.includes(encodeURIComponent(r.id))) { st.reading = null; if (st.pop === 'reading') st.pop = null; return; }
+    for (const k of ['date', 'recv']) if (r[k]) r[k] = new Date(r[k]);
+    st.reading = r; st.pop = 'reading';
+  }
+
+  // ---------- 광고 치우기 ----------
   async function cleanAds() {
     const picked = st.data.ads.campaigns.filter((c) => st.adSel.has(c.key));
     const ids = picked.flatMap((c) => c.ids);
@@ -88,61 +168,194 @@
       if (st.mode === 'live') await HMA.api.move(ids, 'TRASH');
       st.lastMove = { ids, folders, mails: mailsCache.filter((m) => ids.includes(m.id)) };
       mailsCache = mailsCache.filter((m) => !ids.includes(m.id));
-      reanalyze();
-      toast(`광고 ${ids.length}통을 휴지통으로 옮겼어요`, true);
+      sessionStorage.removeItem(CACHE);
+      reanalyze(); paintMenu(); paintView();
+      toast(`${ids.length}통을 휴지통으로 옮겼어요`, true);
     } catch (e) { toast('옮기지 못했어요. ' + (e.message || '')); }
   }
-
   async function undoMove() {
     const mv = st.lastMove;
     if (!mv) return;
     try {
       if (st.mode === 'live') {
         const byFolder = {};
-        for (const id of mv.ids) (byFolder[mv.folders[id] || 'INBOX'] = byFolder[mv.folders[id] || 'INBOX'] || []).push(id);
+        for (const id of mv.ids) { const f = mv.folders[id] || 'INBOX'; (byFolder[f] = byFolder[f] || []).push(id); }
         for (const f of Object.keys(byFolder)) await HMA.api.move(byFolder[f], f);
       }
       mailsCache = mailsCache.concat(mv.mails);
       st.lastMove = null;
-      reanalyze();
+      sessionStorage.removeItem(CACHE);
+      reanalyze(); paintMenu(); paintView();
       toast(`${mv.ids.length}통을 원래 자리로 되돌렸어요`);
     } catch (e) { toast('되돌리지 못했어요. 휴지통에서 직접 옮겨 주세요.'); }
   }
 
-  function act(el, ev) {
-    const a = el.dataset.act;
-    if (a === 'toggle') { st.open = !st.open; paint(); }
-    else if (a === 'tab') { st.tab = el.dataset.tab; paint(); const sc = shadow.querySelector('[data-scroll]'); if (sc) sc.scrollTop = 0; }
-    else if (a === 'refresh') load();
-    else if (a === 'mode') { if (el.dataset.mode === 'live' && !canLive) return; st.mode = el.dataset.mode; persist(); load(); }
-    else if (a === 'done') { ev.stopPropagation(); st.done.add(el.dataset.id); persist(); toast('챙긴 것으로 표시했어요'); }
-    else if (a === 'undone') { st.done.clear(); persist(); paint(); }
-    else if (a === 'open') {
-      if (st.mode === 'sample') toast('샘플 메일이라 열 수 없어요');
-      else location.assign(`https://mail.daum.net/top/${encodeURIComponent(el.dataset.folder)}/${encodeURIComponent(el.dataset.id)}`);
+  // ---------- 초안 쓰기 ----------
+  async function textOf(mail) {
+    if (mail.text == null && st.mode === 'live') mail.text = HMA.engine.htmlToText(await HMA.api.body(mail.id));
+    return mail.text || '';
+  }
+  const noReply = (addr) => /no-?reply|donotreply|do-not-reply/i.test(addr || '');
+  function showDraft(mail, title, subject, options, note) {
+    const to = mail.from.addr || '';
+    st.draft = {
+      title, to, toName: mail.from.name || '', subject, options, pick: 0, srcId: mail.id, srcFolder: mail.folderId,
+      note: note + (noReply(to) ? ' 받는 주소가 회신을 받지 않는 주소일 수 있어요.' : ''),
+    };
+    paintFloat();
+  }
+  const needAi = (what) => { st.draft = { title: 'Agent에게 시키기', error: `${what} AI 분류를 켜야 해요. 설정에서 켜고 Upstage API 키를 넣어 주세요.`, needAi: true }; paintFloat(); };
+
+  async function draftReply(id) {
+    const mail = mailsCache.find((m) => m.id === id);
+    if (!mail) return;
+    st.pop = 'ask'; st.draft = { title: '답장 초안', loading: '답장을 쓰는 중이에요' }; paintFloat();
+    const note = '답장을 미리 써 뒀어요. 어떻게 답할지 고르고, 고쳐 쓴 다음 메일쓰기 창에 넣으세요.';
+    try {
+      let options;
+      if (st.aiOn) options = await HMA.llm.reply({ ...mail, text: await textOf(mail) }, { key: st.cfg.key });
+      else if (st.mode === 'sample' && HMA.sampleDrafts) options = HMA.sampleDrafts.reply(mail);
+      else return needAi('답장 초안을 쓰려면');
+      showDraft(mail, '답장 초안', 'RE: ' + (mail.subject || ''), options, note);
+    } catch (e) { st.draft = { title: '답장 초안', error: '답장을 쓰지 못했어요. ' + (e.message || '') }; paintFloat(); }
+  }
+
+  async function runCommand() {
+    const text = st.askText.trim();
+    if (!text) return;
+    st.draft = { title: 'Agent에게 시키기', loading: '관련 메일을 찾고 있어요' }; paintFloat();
+    try {
+      let r;
+      const pool = mailsCache.filter((m) => !HMA.engine.isAd(m) && !['SPAM', 'TRASH', 'SENT', 'DRAFT'].includes(m.folderId));
+      if (st.aiOn) r = await HMA.llm.command(text, pool, textOf, { key: st.cfg.key });
+      else if (st.mode === 'sample' && HMA.sampleDrafts) r = HMA.sampleDrafts.command(text, pool);
+      else return needAi('시킨 일을 하려면');
+      if (r.unsupported) { st.draft = { title: 'Agent에게 시키기', error: '아직은 메일을 써 두는 일만 할 수 있어요. "…에게 …하는 메일 써 줘"처럼 시켜 보세요.' }; return paintFloat(); }
+      if (r.notFound) { st.draft = { title: 'Agent에게 시키기', error: '관련된 메일을 찾지 못했어요. 보낸 곳이나 날짜를 넣어서 다시 시켜 보세요.' }; return paintFloat(); }
+      showDraft(r.mail, 'Agent가 쓴 메일', r.subject, [{ label: '초안', body: r.body }], `"${r.mail.subject}" 메일을 찾아서 썼어요. [대괄호]로 남긴 곳은 직접 채워 주세요.`);
+    } catch (e) { st.draft = { title: 'Agent에게 시키기', error: '메일을 쓰지 못했어요. ' + (e.message || '') }; paintFloat(); }
+  }
+
+  async function putDraft() {
+    const d = st.draft;
+    if (!d || !d.options) return;
+    const payload = { to: d.to, toName: d.toName, subject: d.subject, body: d.options[d.pick].body };
+    if (st.mode === 'sample') {
+      st.composeMock = payload; st.pop = null; st.draft = null;
+      return openTab('compose');
     }
-    else if (a === 'ad-toggle') { const k = el.dataset.key; st.adSel.has(k) ? st.adSel.delete(k) : st.adSel.add(k); paint(); }
-    else if (a === 'ad-all') { const all = st.data.ads.campaigns; st.adSel = st.adSel.size === all.length ? new Set() : new Set(all.map((c) => c.key)); paint(); }
+    closeView();
+    st.pop = null; paintFloat();
+    const ok = await HMA.compose.open(payload);
+    if (ok) { st.draft = null; toast('메일쓰기 창에 넣었어요. 확인하고 보내기를 눌러 주세요.'); }
+    else { st.pop = 'ask'; paintFloat(); toast('메일쓰기 창에 다 넣지 못했어요. 본문을 복사해서 붙여 넣어 주세요.'); }
+  }
+
+  function exportCsv() {
+    const q = (s) => `"${String(s == null ? '' : s).replace(/"/g, '""')}"`;
+    const lines = [['날짜', '쓴 곳', '금액', '메일 제목'].map(q).join(',')].concat(st.data.purchases.map((p) => [HMA.ui.stamp(p.time), p.merchant, p.amount, p.subject].map(q).join(',')));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = '가계부.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  // ---------- 누르는 동작 ----------
+  function act(a, ds, ev) {
+    if (a === 'tab') openTab(ds.tab);
+    else if (a === 'close') closeView();
+    else if (a === 'refresh') { sessionStorage.removeItem(CACHE); load(true); }
+    else if (a === 'open') { if (ev) ev.preventDefault(); openMail(ds.id, ds.folder); }
+    else if (a === 'reply') draftReply(ds.id);
+    else if (a === 'done') { st.done.add(ds.id); persist(); st.pop = null; st.reading = null; sessionStorage.removeItem(READING); paint(); toast('챙긴 것으로 표시했어요'); }
+    else if (a === 'due-filter') { st.dueFilter = ds.f; paintView(); }
+    else if (a === 'sub-open') { st.subOpen = st.subOpen === ds.k ? null : ds.k; paintView(); }
+    else if (a === 'csv') exportCsv();
+    else if (a === 'ad-toggle') { st.adSel.has(ds.key) ? st.adSel.delete(ds.key) : st.adSel.add(ds.key); paintView(); }
+    else if (a === 'ad-all') { const all = st.data.ads.campaigns; st.adSel = st.adSel.size === all.length ? new Set() : new Set(all.map((c) => c.key)); paintView(); }
     else if (a === 'ad-clean') cleanAds();
     else if (a === 'undo') undoMove();
-    else if (a === 'ai-toggle') { st.cfg.enabled = !st.cfg.enabled; paint(); }
-    else if (a === 'ai-save') {
+    else if (a === 'fab') {
+      st.prefs.seenIntro = true; persist();
+      st.pop = st.pop === 'ask' ? null : 'ask';
+      paintFloat();
+      const i = shadow.getElementById('ask'); if (i) i.focus();
+    }
+    else if (a === 'pop-close') { st.pop = null; st.draft = null; paintFloat(); }
+    else if (a === 'ask-ex') { st.askText = ds.text; runCommand(); }
+    else if (a === 'ask-go') runCommand();
+    else if (a === 'ask-back') { st.draft = null; paintFloat(); const i = shadow.getElementById('ask'); if (i) i.focus(); }
+    else if (a === 'draft-pick') { st.draft.pick = +ds.i; paintFloat(); }
+    else if (a === 'draft-put') putDraft();
+    else if (a === 'draft-copy') { navigator.clipboard.writeText(st.draft.options[st.draft.pick].body).then(() => toast('본문을 복사했어요'), () => toast('복사하지 못했어요')); }
+    else if (a === 'mock-send') toast('샘플 화면이라 실제로 보내지 않아요');
+    else if (a === 'demo') { st.demo = 0; st.prefs.seenIntro = true; persist(); paintModal(); paintFloat(); }
+    else if (a === 'demo-prev') { st.demo = Math.max(0, st.demo - 1); paintModal(); }
+    else if (a === 'demo-next') { st.demo = Math.min(HMA.ui.SLIDES.length - 1, st.demo + 1); paintModal(); }
+    else if (a === 'demo-close') { st.demo = null; paintModal(); }
+    else if (a === 'demo-done') { st.demo = null; paintModal(); openTab('today'); }
+    else if (a === 'set-show') { st.prefs.show = !st.prefs.show; persist(); paintMenu(); paintView(); }
+    else if (a === 'pick-char') { st.prefs.ch = ds.ch; persist(); paintView(); paintFloat(); }
+    else if (a === 'set-count') { st.prefs.count = +ev.target.value || 500; persist(); }
+    else if (a === 'set-ai') { st.cfg.enabled = !st.cfg.enabled; paintView(); }
+    else if (a === 'set-save') {
       st.cfg.key = (st.cfg.key || '').trim();
       if (st.cfg.enabled && !st.cfg.key) { toast('API 키를 입력해 주세요'); return; }
-      HMA.llm.saveConfig(st.cfg).then(() => { st.tab = 'today'; load(); });
+      HMA.llm.saveConfig(st.cfg).then(() => { sessionStorage.removeItem(CACHE); st.tab = 'today'; load(true); toast('저장했어요'); });
+    }
+    else if (a === 'wipe') {
+      if (!window.confirm('분석 결과와 API 키를 지울까요? 메일은 지워지지 않아요.')) return;
+      st.cfg = { enabled: false, key: '' }; st.done = new Set();
+      sessionStorage.removeItem(CACHE); sessionStorage.removeItem(READING);
+      Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set('hma.llmcache.v2', {})]).then(() => { persist(); load(true); toast('지웠어요'); });
     }
   }
 
   shadow.addEventListener('click', (ev) => {
     const el = ev.target.closest('[data-act]');
-    if (el && !el.disabled) act(el, ev);
+    if (!el || el.disabled) return;
+    if (el.matches('input,select')) return;
+    if (el.classList.contains('dim') && ev.target.closest('[data-stop]')) return;
+    act(el.dataset.act, el.dataset, ev);
   });
-  shadow.addEventListener('input', (ev) => { if (ev.target.dataset && ev.target.dataset.field === 'key') st.cfg.key = ev.target.value; });
+  shadow.addEventListener('change', (ev) => {
+    const el = ev.target;
+    if (el.matches && el.matches('input[data-act],select[data-act]')) act(el.dataset.act, el.dataset, ev);
+  });
+  shadow.addEventListener('input', (ev) => {
+    const f = ev.target.dataset && ev.target.dataset.field;
+    if (f === 'key') st.cfg.key = ev.target.value;
+    else if (f === 'ask') st.askText = ev.target.value;
+    else if (f === 'draft' && st.draft && st.draft.options) st.draft.options[st.draft.pick].body = ev.target.value;
+  });
   shadow.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && st.open) { st.open = false; paint(); return; }
-    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[tabindex][data-act]')) { ev.preventDefault(); act(ev.target, ev); }
+    if (ev.key === 'Enter' && ev.target.id === 'ask' && !ev.isComposing) { ev.preventDefault(); runCommand(); }
+    else if (ev.key === 'Escape') {
+      if (st.demo != null) { st.demo = null; paintModal(); }
+      else if (st.pop) { st.pop = null; paintFloat(); }
+    }
+    ev.stopPropagation();
   });
 
+  // 다음 메일의 메뉴를 누르거나 주소가 바뀌면 Agent 화면을 닫는다.
+  document.addEventListener('click', (ev) => {
+    if (st.open && ev.target.closest && ev.target.closest('.doc-gnb, .doc-header') && !ev.target.closest('#hma-menu')) closeView();
+  }, true);
+  let lastHref = location.href;
+  setInterval(() => {
+    paintMenu();
+    if (location.href === lastHref) return;
+    lastHref = location.href;
+    closeView();
+    const had = st.pop === 'reading';
+    restoreReading();
+    if (had || st.pop === 'reading') paintFloat();
+  }, 700);
+  window.addEventListener('resize', () => { if (st.open) paintView(); });
+
+  restoreReading();
   paint();
-  HMA.llm.config().then((c) => { st.cfg = { enabled: !!c.enabled, key: c.key || '' }; }).catch(() => {}).then(load);
+  HMA.llm.config().then((c) => { st.cfg = { enabled: !!c.enabled, key: c.key || '' }; }).catch(() => {}).then(() => load(false));
+  if (HMA.startOpen) openTab('today');
 })();
