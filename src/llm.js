@@ -32,13 +32,15 @@
   other
 - due: 기한·예정일·이용일. YYYY-MM-DD 형식. 본문에 연도가 없으면 받은 날짜(recv) 이후의 가장 가까운 날짜로 본다. 모르면 null. purchase에는 쓰지 않는다
 - arrive: 배송 도착 예정일. YYYY-MM-DD 또는 null
-- amount: 결제했거나 낼 원화 금액(원, 정수). 여러 개면 총 결제금액. 외화(USD, HKD, PHP, $, ₱ 등)로 적힌 금액이거나 모르면 null. 환산하지 않는다
+- amount: 결제했거나 낼 금액. 메일에 적힌 숫자 그대로(외화면 소수점 포함), 환산하지 않는다. 여러 개면 총 결제금액. 모르면 null
+- cur: amount의 통화. ISO 4217 세 글자(원화 KRW, $ USD, HK$ HKD, ₱ PHP, ¥ JPY, € EUR 등). amount가 null이면 null
 - merchant: 실제 판매자·서비스 이름. 결제 대행사가 보낸 메일이면 대행사가 아니라 가맹점 이름. 모르면 null
 - sub: 매달·매년 반복 결제되는 구독이면 true
 - reply: 사람이 받는 사람 개인에게 직접 써서 보낸 메일이고, 질문이나 요청에 답을 기다리고 있을 때만 true. 그 밖에는 모두 false.
   반드시 false인 것: 서비스가 자동으로 보낸 알림(GitHub·GitLab·Jira·Slack의 댓글·PR·이슈·빌드 알림, 캘린더 알림), 소식지, 홍보·영업 메일(모르는 사람이 보낸 제안, 대출·채무 상담, 행사 초대 광고), 후기·설문 작성 요청, 영수증·배송 안내, 여러 사람에게 보낸 단체 메일. 확실하지 않으면 false
 - sum: 받는 사람이 알아야 할 핵심을 25자 이내 한국어 한 줄로. 날짜와 금액이 있으면 포함`;
 
+  const CACHE_KEY = 'hma.llmcache.v5';
   const store = {
     async get(key) {
       if (hasExt) return (await chrome.storage.local.get(key))[key];
@@ -65,9 +67,11 @@
   const isDate = (s) => typeof s === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(s);
   function clean(x) {
     if (!x || typeof x !== 'object' || !CATS.includes(x.cat)) return null;
-    const amount = Number.isFinite(+x.amount) && +x.amount > 0 && +x.amount < 1e9 ? Math.round(+x.amount) : null;
+    const cur = /^[A-Z]{3}$/.test(x.cur || '') ? x.cur : 'KRW';
+    const n = typeof x.amount === 'string' ? +x.amount.replace(/[^\d.]/g, '') : +x.amount;
+    const amount = Number.isFinite(n) && n > 0 && n < 1e9 ? (cur === 'KRW' ? Math.round(n) : Math.round(n * 100) / 100) : null;
     return {
-      cat: x.cat, due: isDate(x.due) ? x.due : null, arrive: isDate(x.arrive) ? x.arrive : null, amount,
+      cat: x.cat, due: isDate(x.due) ? x.due : null, arrive: isDate(x.arrive) ? x.arrive : null, amount, cur,
       merchant: typeof x.merchant === 'string' && x.merchant.trim() ? x.merchant.trim().slice(0, 30) : null,
       sub: x.sub === true, reply: x.reply === true, sum: typeof x.sum === 'string' ? x.sum.trim().slice(0, 40) : '',
     };
@@ -184,7 +188,17 @@
       return { kind: 'write', mail, subject: subject || 'RE: ' + (mail.subject || ''), body: draft };
     },
 
-    MODEL, store,
+    MODEL, store, CACHE_KEY,
+    // 오늘 환율(1원이 각 통화로 얼마인지). 하루에 한 번만 받아 온다. 메일 내용은 보내지 않는다.
+    async rates() {
+      const c = (await store.get('hma.fx')) || {};
+      if (c.rates && Date.now() - c.t < 24 * 3600000) return c.rates;
+      try {
+        const j = await (await fetch('https://open.er-api.com/v6/latest/KRW')).json();
+        if (j && j.rates && j.rates.USD) { await store.set('hma.fx', { t: Date.now(), rates: j.rates }); return j.rates; }
+      } catch (e) {}
+      return c.rates || null;
+    },
     // AI 분류는 기본으로 켜 둔다. 키가 있어야 실제로 동작한다. 사용자가 직접 끈 경우(v 2로 저장된 설정)만 꺼진 채로 둔다.
     async config() {
       const c = (await store.get('hma.llm')) || {};
@@ -194,7 +208,7 @@
 
     // mails: 본문 텍스트(text)가 채워진 메일. 이미 분류한 메일은 저장해 둔 결과를 쓴다.
     async classify(mails, { key, now = new Date(), onProgress, useCache = true } = {}) {
-      const cache = (useCache && (await store.get('hma.llmcache.v4'))) || {};
+      const cache = (useCache && (await store.get(CACHE_KEY))) || {};
       const result = {};
       const todo = [];
       for (const m of mails) (cache[m.id] ? (result[m.id] = cache[m.id]) : todo.push(m));
@@ -216,7 +230,7 @@
         const merged = { ...cache, ...result };
         const keys = Object.keys(merged);
         for (const k of keys.slice(0, Math.max(0, keys.length - 3000))) delete merged[k];
-        await store.set('hma.llmcache.v4', merged);
+        await store.set(CACHE_KEY, merged);
       }
       return { result, failed, fresh: todo.length - failed, error: lastError };
     },

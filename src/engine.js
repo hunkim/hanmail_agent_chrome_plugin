@@ -49,6 +49,17 @@
     if (FOREIGN_RE.test(text)) return null;
     return new RegExp('(^|[^\\d,.])' + num + '(?!\\d|[.,]\\d)').test(text) ? n : null;
   }
+  // AI가 준 금액을 원화로 바꾼다. 외화는 본문에 그 숫자가 있을 때만 오늘 환율로 환산한다.
+  function money(ai, text, rates) {
+    if (!ai || !ai.amount) return null;
+    if (!ai.cur || ai.cur === 'KRW') { const n = wonAmount(ai.amount, text); return n ? { amount: n } : null; }
+    const rate = rates && rates[ai.cur];
+    if (!rate) return null;
+    const [i, f] = String(ai.amount).split('.');
+    const num = i.replace(/\B(?=(\d{3})+(?!\d))/g, ',?') + (f ? '\\.' + f + '0?' : '(\\.0+)?');
+    if (!new RegExp('(^|[^\\d,.])' + num + '(?!\\d|[.,]\\d)').test(text)) return null;
+    return { amount: Math.round(ai.amount / rate), fx: ai.cur + ' ' + ai.amount.toLocaleString('en-US') };
+  }
   const isAd = (m) => /^\s*[\(\[（]\s*광고\s*[\)\]）]/.test(m.subject || '') || m.folderId === 'PROMOTION';
   const cleanSubject = (s) => String(s || '').replace(/^\s*[\(\[（]\s*광고\s*[\)\]）]\s*/, '').replace(/^[\s★☆▶■●◆\-~]+/, '').trim();
 
@@ -210,7 +221,7 @@
   const tidyName = (v) => String(v || '').replace(/\(주\)|주식회사|㈜/g, '').trim();
 
   // llm: 메일 id → AI 분류 결과. 있으면 규칙보다 우선하고, 없으면 규칙만으로 판단한다.
-  function analyze(mails, now = new Date(), llm = null) {
+  function analyze(mails, now = new Date(), llm = null, rates = null) {
     const L = (m) => (llm && llm[m.id]) || null;
     const fullText = (m) => (m.subject || '') + ' ' + (m.text || '');
     const live = mails.filter((m) => !['SPAM', 'TRASH', 'SENT', 'DRAFT', 'MINE'].includes(m.folderId));
@@ -258,17 +269,19 @@
       let type = rule ? rule.type : null;
       if (ai && !secure) type = LABELS[ai.cat] ? ai.cat : null;
       if (type) {
-        let date = null, amount = null;
+        let date = null, amount = null, fx = '';
         if (!secure) {
           date = ai && ai.due ? parseIso(ai.due) : pickDate(text, recv);
-          amount = (ai && wonAmount(ai.amount, text)) || (MONEY_TYPES.includes(type) ? pickAmount(text) : null);
+          const mo = money(ai, text, rates);
+          amount = mo ? mo.amount : (MONEY_TYPES.includes(type) ? pickAmount(text) : null);
+          fx = (mo && mo.fx) || '';
         }
         const d = date ? dday(date, now) : null;
         const fresh = now - recv < 45 * DAY;
         if ((date && d >= -7) || (!date && fresh)) {
           deadlines.push({
             id: m.id, folderId: m.folderId, type, label: LABELS[type], sender: s.name, subject: m.subject,
-            date, dday: d, amount, secure, recv, sum: ai && !secure ? ai.sum : '', ai: !!ai,
+            date, dday: d, amount, fx, secure, recv, sum: ai && !secure ? ai.sum : '', ai: !!ai,
           });
         }
         if (type === 'bill' || type === 'loan') s.kinds.add('bill');
@@ -282,12 +295,13 @@
       const rulePay = PAY_RE.test(m.subject || '') && !NOT_PURCHASE.test(m.subject || '');
       const isPay = !secure && (ai ? (ai.cat === 'purchase' || (ai.cat === 'delivery' && !!ai.amount && rulePay)) : rulePay);
       if (isPay) {
-        const amount = (ai && wonAmount(ai.amount, text)) || pickAmount(text);
+        const mo = money(ai, text, rates);
+        const amount = mo ? mo.amount : pickAmount(text);
         if (amount) {
           const viaPg = PG_RE.test(m.from.name || '') || PG_RE.test(m.from.addr || '');
           const mm = /([가-힣A-Za-z0-9]+)\s*(?:\(주\))?\s*에서\s*결제/.exec(m.subject || '');
           const merchant = viaPg ? tidyName((ai && ai.merchant) || (mm && mm[1]) || s.name) : s.name;
-          purchases.push({ id: m.id, folderId: m.folderId, merchant, amount, time: recv, viaPg, subject: m.subject, sum: ai ? ai.sum : '' });
+          purchases.push({ id: m.id, folderId: m.folderId, merchant, amount, fx: (mo && mo.fx) || '', time: recv, viaPg, subject: m.subject, sum: ai ? ai.sum : '' });
           s.kinds.add('pay');
           if ((ai ? ai.sub : SUB_RE.test(text.slice(0, 400))) || s.knownSub) { s.kinds.add('sub'); s.monthly = amount; }
         }
@@ -341,5 +355,5 @@
     };
   }
 
-  HMA.engine = { analyze, wonAmount, needsBody, htmlToText, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
+  HMA.engine = { analyze, wonAmount, money, needsBody, htmlToText, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
 })();

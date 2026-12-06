@@ -95,6 +95,7 @@
   // ---------- 메일 불러오기와 분석 ----------
   let mailsCache = [];
   let llmCache = null;
+  let fxRates = null;
   const pickAds = () => new Set(st.data.ads.campaigns.filter((c) => !c.soft).map((c) => c.key));
 
   async function fetchMails(force) {
@@ -134,7 +135,8 @@
       } else if (st.mode === 'sample' && HMA.sampleLlm) {
         llmCache = HMA.sampleLlm(mails);
       }
-      st.data = HMA.engine.analyze(mails, new Date(), llmCache);
+      fxRates = await HMA.llm.rates();
+      st.data = HMA.engine.analyze(mails, new Date(), llmCache, fxRates);
       st.adSel = pickAds();
     } catch (e) {
       st.error = !alive() || /context invalidated/i.test(String(e && e.message)) ? 'Agent 분류함이 업데이트됐어요. 이 페이지를 새로 고쳐 주세요.' : (e && e.message ? e.message : String(e));
@@ -142,7 +144,7 @@
     st.loading = false; paint();
   }
   function reanalyze() {
-    st.data = HMA.engine.analyze(mailsCache, new Date(), llmCache);
+    st.data = HMA.engine.analyze(mailsCache, new Date(), llmCache, fxRates);
     st.adSel = pickAds();
   }
 
@@ -327,7 +329,7 @@
 
   function exportCsv() {
     const q = (s) => `"${String(s == null ? '' : s).replace(/"/g, '""')}"`;
-    const lines = [['날짜', '쓴 곳', '금액', '메일 제목'].map(q).join(',')].concat(st.data.purchases.map((p) => [HMA.ui.stamp(p.time), p.merchant, p.amount, p.subject].map(q).join(',')));
+    const lines = [['날짜', '쓴 곳', '금액', '외화', '메일 제목'].map(q).join(',')].concat(st.data.purchases.map((p) => [HMA.ui.stamp(p.time), p.merchant, p.amount, p.fx || '', p.subject].map(q).join(',')));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' }));
     a.download = '가계부.csv';
@@ -383,7 +385,7 @@
       if (!window.confirm('분석 결과와 API 키를 지울까요? 메일은 지워지지 않아요.')) return;
       st.cfg = { enabled: true, key: '' }; st.done = new Set();
       sessionStorage.removeItem(CACHE); sessionStorage.removeItem(READING);
-      Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set('hma.llmcache.v4', {}), HMA.llm.store.set(BODIES, {})]).then(() => { persist(); load(true); toast('지웠어요'); });
+      Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set(HMA.llm.CACHE_KEY, {}), HMA.llm.store.set(BODIES, {})]).then(() => { persist(); load(true); toast('지웠어요'); });
     }
   }
 
