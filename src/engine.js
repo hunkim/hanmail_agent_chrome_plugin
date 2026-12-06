@@ -39,13 +39,15 @@
     return AUTO_ADDR_RE.test(addr) || AUTO_DOMAIN_RE.test(addr) || /\[bot\]|\bbot$/i.test(name) || AUTO_SUBJECT_RE.test(m.subject || '') || BULK_TEXT_RE.test(String(m.text || ''));
   };
   // AI가 읽은 금액이 원화인지 확인한다. 외화 결제(HK$, USD 등)를 원으로 잘못 보여 주지 않기 위해서다.
-  const FOREIGN_RE = /HK\$|US\$|\$\s?\d|\b(USD|HKD|EUR|JPY|CNY|GBP|SGD)\b|[¥€£]|港幣|美元|달러|엔화|유로|위안/;
+  const FOREIGN_RE = /[A-Z]{1,3}\$|\$\s?\d|\b(USD|HKD|EUR|JPY|CNY|GBP|SGD|PHP|THB|VND|TWD|MYR|IDR|INR|AUD|CAD|CHF)\b|[¥€£₱฿₫₹]|港幣|美元|달러|엔화|유로|위안|페소|바트/;
+  // AI가 준 금액은 원화로 적힌 것이 확인될 때만 쓴다. 외화 표식이 있거나 본문에 그 숫자가 그대로 없으면 버린다.
   function wonAmount(n, text) {
     if (!n) return null;
     const num = String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',?');
     const won = new RegExp('(₩|KRW)\\s?' + num + '(?!\\d)|(^|[^\\d,.])' + num + '\\s?(원|KRW)');
     if (won.test(text)) return n;
-    return FOREIGN_RE.test(text) ? null : n;
+    if (FOREIGN_RE.test(text)) return null;
+    return new RegExp('(^|[^\\d,.])' + num + '(?!\\d|[.,]\\d)').test(text) ? n : null;
   }
   const isAd = (m) => /^\s*[\(\[（]\s*광고\s*[\)\]）]/.test(m.subject || '') || m.folderId === 'PROMOTION';
   const cleanSubject = (s) => String(s || '').replace(/^\s*[\(\[（]\s*광고\s*[\)\]）]\s*/, '').replace(/^[\s★☆▶■●◆\-~]+/, '').trim();
@@ -339,5 +341,5 @@
     };
   }
 
-  HMA.engine = { analyze, needsBody, htmlToText, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
+  HMA.engine = { analyze, wonAmount, needsBody, htmlToText, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
 })();
