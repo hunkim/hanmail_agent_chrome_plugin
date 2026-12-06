@@ -119,8 +119,9 @@
     return mails;
   }
 
-  async function load(force) {
-    st.loading = true; st.error = null; st.progress = '편지함을 살펴보는 중이에요'; paint();
+  // quiet: 자동 새로고침. 쓰고 있던 입력창과 말풍선은 건드리지 않고 목록만 다시 그린다.
+  async function load(force, quiet) {
+    st.loading = true; st.error = null; st.progress = '편지함을 살펴보는 중이에요'; quiet ? paintView() : paint();
     try {
       const mails = await fetchMails(force);
       mailsCache = mails;
@@ -138,11 +139,24 @@
       fxRates = await HMA.llm.rates();
       st.data = HMA.engine.analyze(mails, new Date(), llmCache, fxRates);
       st.adSel = pickAds();
+      st.loadedAt = Date.now();
     } catch (e) {
       st.error = !alive() || /context invalidated/i.test(String(e && e.message)) ? 'Agent 분류함이 업데이트됐어요. 이 페이지를 새로 고쳐 주세요.' : (e && e.message ? e.message : String(e));
     }
-    st.loading = false; paint();
+    st.loading = false;
+    if (quiet) { paintMenu(); paintView(); } else paint();
   }
+  // 1분마다 새 메일이 왔는지 보고, 왔거나 5분이 지났으면 조용히 새로 고친다. 메일을 읽거나 무언가 쓰는 중에는 하지 않는다.
+  setInterval(async () => {
+    if (!alive() || st.loading || st.error || !st.data || document.hidden) return;
+    if (st.mail || st.pop || st.tab === 'settings' || st.tab === 'compose') return;
+    let fresh = false;
+    if (st.mode === 'live') {
+      try { const id = await HMA.api.newest(); fresh = !!id && !!mailsCache[0] && id !== mailsCache[0].id; } catch (e) { return; }
+    }
+    if (fresh || Date.now() - (st.loadedAt || 0) > 5 * 60000) load(true, true);
+    else paintView();
+  }, 60000);
   function reanalyze() {
     st.data = HMA.engine.analyze(mailsCache, new Date(), llmCache, fxRates);
     st.adSel = pickAds();

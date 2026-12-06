@@ -21,6 +21,12 @@
       return out;
     },
 
+    // 가장 최근 메일의 id. 새 메일이 왔는지 가볍게 확인할 때 쓴다.
+    async newest() {
+      const j = await getJson('/v2/mails?offset=0&limit=1&folderId=ALL&includeVIPLabel=true');
+      return j.mails && j.mails[0] ? j.mails[0].id : null;
+    },
+
     // 본문 조회. 읽음 표시는 바뀌지 않는다.
     async body(id) {
       const j = await getJson('/v2/mails/' + encodeURIComponent(id));

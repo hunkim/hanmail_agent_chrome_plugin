@@ -299,7 +299,9 @@ a{color:#1e6fd9;text-decoration:none}
       body = st.tab === 'today' ? vToday(st, m) : st.tab === 'due' ? vDue(st, m) : st.tab === 'subs' ? vSubs(st) : st.tab === 'ledger' ? vLedger(st) : vAds(st);
       if (st.aiNote) body += note(esc(st.aiNote));
     }
-    bar += `<button type="button" class="tb" data-act="refresh" style="margin-left:auto"${st.loading ? ' disabled' : ''}>${st.loading ? '새 메일 확인 중…' : '새로고침'}</button>`;
+    const min = st.loadedAt ? Math.floor((Date.now() - st.loadedAt) / 60000) : null;
+    const age = st.loading || min == null ? '' : `<span style="margin-left:auto;color:#999;font-size:12px">${min < 1 ? '방금' : min + '분 전'}</span>`;
+    bar += age + `<button type="button" class="tb" data-act="refresh" style="${age ? '' : 'margin-left:auto'}"${st.loading ? ' disabled' : ''}>${st.loading ? '새 메일 확인 중…' : '새로고침'}</button>`;
     return `<div class="view" style="${pos}">${chips}<div class="tbar">${bar}</div><div class="list" data-scroll>${body}</div></div>`;
   }
 
