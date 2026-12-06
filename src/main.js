@@ -11,7 +11,7 @@
     try { return chrome.runtime.getURL(p); } catch (e) { return ''; }
   };
   const isLive = location.hostname === 'mail.daum.net';
-  const STORE = 'hma.v2', CACHE = 'hma.mails', READING = 'hma.reading';
+  const STORE = 'hma.v2', CACHE = 'hma.mails', READING = 'hma.reading', BODIES = 'hma.bodies.v1';
   const read = (s, k) => { try { return JSON.parse(s.getItem(k) || 'null'); } catch (e) { return null; } };
   const saved = read(localStorage, STORE) || {};
 
@@ -102,10 +102,19 @@
     const c = !force && read(sessionStorage, CACHE);
     if (c && c.count === st.prefs.count && Date.now() - c.t < 15 * 60000) return c.mails;
     const mails = await HMA.api.list(st.prefs.count);
+    // 읽어 둔 본문은 브라우저에 남겨 두고, 새로 온 메일만 읽는다.
     const ids = HMA.engine.needsBody(mails, new Date());
-    const bodies = await HMA.api.bodies(ids, (a, b) => { st.progress = `메일 ${b}통 가운데 ${a}통을 읽었어요`; paintView(); });
-    for (const m of mails) if (bodies[m.id] != null) m.text = HMA.engine.htmlToText(bodies[m.id]);
-    try { sessionStorage.setItem(CACHE, JSON.stringify({ t: Date.now(), count: st.prefs.count, mails: mails.map((m) => (m.text ? { ...m, text: m.text.slice(0, 1500) } : m)) })); } catch (e) {}
+    const saved = (await HMA.llm.store.get(BODIES)) || {};
+    const todo = ids.filter((id) => !saved[id]);
+    const bodies = todo.length ? await HMA.api.bodies(todo, (a, b) => { st.progress = `새 메일 ${b}통 가운데 ${a}통을 읽었어요`; paintView(); }) : {};
+    const keep = {};
+    for (const id of ids) {
+      const t = saved[id] || (bodies[id] ? HMA.engine.htmlToText(bodies[id]).slice(0, 3000) : '');
+      if (t) keep[id] = t;
+    }
+    for (const m of mails) if (ids.includes(m.id)) m.text = keep[m.id] || '';
+    if (todo.length || Object.keys(saved).length !== Object.keys(keep).length) await HMA.llm.store.set(BODIES, keep);
+    try { sessionStorage.setItem(CACHE, JSON.stringify({ t: Date.now(), count: st.prefs.count, mails })); } catch (e) {}
     return mails;
   }
 
@@ -374,7 +383,7 @@
       if (!window.confirm('분석 결과와 API 키를 지울까요? 메일은 지워지지 않아요.')) return;
       st.cfg = { enabled: true, key: '' }; st.done = new Set();
       sessionStorage.removeItem(CACHE); sessionStorage.removeItem(READING);
-      Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set('hma.llmcache.v4', {})]).then(() => { persist(); load(true); toast('지웠어요'); });
+      Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set('hma.llmcache.v4', {}), HMA.llm.store.set(BODIES, {})]).then(() => { persist(); load(true); toast('지웠어요'); });
     }
   }
 

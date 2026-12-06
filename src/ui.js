@@ -291,7 +291,7 @@ a{color:#1e6fd9;text-decoration:none}
     if (st.mail) return `<div class="view" style="${pos}">${chips}${vMail(st)}</div>`;
     let bar = '', body = '';
     if (st.error) body = notice('오류', esc(st.error)) + note('<button type="button" class="chip" data-act="refresh">다시 시도</button>');
-    else if (st.loading || !m) body = notice('Agent', esc(st.progress || '편지함을 살펴보는 중이에요'));
+    else if (!m) body = notice('Agent', esc(st.progress || '편지함을 살펴보는 중이에요'));
     else {
       if (st.tab === 'due') bar = dueBar(st, m);
       if (st.tab === 'ads') bar = adsBar(st);
@@ -299,7 +299,7 @@ a{color:#1e6fd9;text-decoration:none}
       body = st.tab === 'today' ? vToday(st, m) : st.tab === 'due' ? vDue(st, m) : st.tab === 'subs' ? vSubs(st) : st.tab === 'ledger' ? vLedger(st) : vAds(st);
       if (st.aiNote) body += note(esc(st.aiNote));
     }
-    bar += '<button type="button" class="tb" data-act="refresh" style="margin-left:auto">새로고침</button>';
+    bar += `<button type="button" class="tb" data-act="refresh" style="margin-left:auto"${st.loading ? ' disabled' : ''}>${st.loading ? '새 메일 확인 중…' : '새로고침'}</button>`;
     return `<div class="view" style="${pos}">${chips}<div class="tbar">${bar}</div><div class="list" data-scroll>${body}</div></div>`;
   }
 
