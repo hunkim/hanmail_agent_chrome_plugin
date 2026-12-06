@@ -38,6 +38,15 @@
     const addr = (m.from && m.from.addr) || '', name = (m.from && m.from.name) || '';
     return AUTO_ADDR_RE.test(addr) || AUTO_DOMAIN_RE.test(addr) || /\[bot\]|\bbot$/i.test(name) || AUTO_SUBJECT_RE.test(m.subject || '') || BULK_TEXT_RE.test(String(m.text || ''));
   };
+  // AI가 읽은 금액이 원화인지 확인한다. 외화 결제(HK$, USD 등)를 원으로 잘못 보여 주지 않기 위해서다.
+  const FOREIGN_RE = /HK\$|US\$|\$\s?\d|\b(USD|HKD|EUR|JPY|CNY|GBP|SGD)\b|[¥€£]|港幣|美元|달러|엔화|유로|위안/;
+  function wonAmount(n, text) {
+    if (!n) return null;
+    const num = String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',?');
+    const won = new RegExp('(₩|KRW)\\s?' + num + '(?!\\d)|(^|[^\\d,.])' + num + '\\s?(원|KRW)');
+    if (won.test(text)) return n;
+    return FOREIGN_RE.test(text) ? null : n;
+  }
   const isAd = (m) => /^\s*[\(\[（]\s*광고\s*[\)\]）]/.test(m.subject || '') || m.folderId === 'PROMOTION';
   const cleanSubject = (s) => String(s || '').replace(/^\s*[\(\[（]\s*광고\s*[\)\]）]\s*/, '').replace(/^[\s★☆▶■●◆\-~]+/, '').trim();
 
@@ -250,7 +259,7 @@
         let date = null, amount = null;
         if (!secure) {
           date = ai && ai.due ? parseIso(ai.due) : pickDate(text, recv);
-          amount = (ai && ai.amount) || (MONEY_TYPES.includes(type) ? pickAmount(text) : null);
+          amount = (ai && wonAmount(ai.amount, text)) || (MONEY_TYPES.includes(type) ? pickAmount(text) : null);
         }
         const d = date ? dday(date, now) : null;
         const fresh = now - recv < 45 * DAY;
@@ -271,7 +280,7 @@
       const rulePay = PAY_RE.test(m.subject || '') && !NOT_PURCHASE.test(m.subject || '');
       const isPay = !secure && (ai ? (ai.cat === 'purchase' || (ai.cat === 'delivery' && !!ai.amount && rulePay)) : rulePay);
       if (isPay) {
-        const amount = (ai && ai.amount) || pickAmount(text);
+        const amount = (ai && wonAmount(ai.amount, text)) || pickAmount(text);
         if (amount) {
           const viaPg = PG_RE.test(m.from.name || '') || PG_RE.test(m.from.addr || '');
           const mm = /([가-힣A-Za-z0-9]+)\s*(?:\(주\))?\s*에서\s*결제/.exec(m.subject || '');

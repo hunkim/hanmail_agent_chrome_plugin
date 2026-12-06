@@ -237,7 +237,10 @@
     try {
       let r;
       const pool = mailsCache.filter((m) => !HMA.engine.isAd(m) && !['SPAM', 'TRASH', 'SENT', 'DRAFT'].includes(m.folderId));
-      if (st.aiOn) r = await HMA.llm.command(text, pool, textOf, { key: st.cfg.key });
+      if (st.aiOn) {
+        if (llmCache) for (const m of pool) m.hint = llmCache[m.id] || null;
+        r = await HMA.llm.command(text, pool, textOf, { key: st.cfg.key });
+      }
       else if (st.mode === 'sample' && HMA.sampleDrafts) r = HMA.sampleDrafts.command(text, pool);
       else return needAi('시킨 일을 하려면');
       if (r.unsupported) { st.draft = { title: 'Agent에게 시키기', error: '아직은 메일을 써 두는 일만 할 수 있어요. "…에게 …하는 메일 써 줘"처럼 시켜 보세요.' }; return paintFloat(); }
@@ -317,7 +320,7 @@
       if (!window.confirm('분석 결과와 API 키를 지울까요? 메일은 지워지지 않아요.')) return;
       st.cfg = { enabled: true, key: '' }; st.done = new Set();
       sessionStorage.removeItem(CACHE); sessionStorage.removeItem(READING);
-      Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set('hma.llmcache.v3', {})]).then(() => { persist(); load(true); toast('지웠어요'); });
+      Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set('hma.llmcache.v4', {})]).then(() => { persist(); load(true); toast('지웠어요'); });
     }
   }
 
