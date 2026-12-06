@@ -250,7 +250,7 @@
       const s = svc.get(domain);
       s.count++;
       const t = parseTime(m.recvTime);
-      if (t > s.last) { s.last = t; s.sampleId = m.id; s.sampleFolder = m.folderId; }
+      if (t > s.last) { s.last = t; s.sampleId = m.id; s.sampleFolder = m.folderId; s.sampleSubject = cleanSubject(m.subject); s.sampleSum = (L(m) && !SECURE_RE.test(fullText(m)) && L(m).sum) || ''; }
       return s;
     };
 

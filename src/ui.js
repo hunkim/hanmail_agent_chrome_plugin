@@ -200,7 +200,7 @@ a{color:#1e6fd9;text-decoration:none}
     if (d.subs.length) {
       h += sec('돈이 나가는 구독') + d.subs.map((s) => {
         const act = s.manage ? `<a href="${esc(s.manage)}" target="_blank" rel="noopener noreferrer">해지·관리</a>` : `<a href="#" data-act="open" data-id="${esc(s.sampleId)}" data-folder="${esc(s.sampleFolder)}">메일 보기</a>`;
-        return `<div class="row">${mailIcon}<span class="fr" style="color:#111;font-weight:700">${esc(s.name)}</span><span class="sj">${s.monthly ? '' : '금액은 메일에서 찾지 못했어요 · '}<em>최근 메일 ${stamp(s.last)}</em></span><span class="amt">${s.monthly ? '월 ' + won(s.monthly) : ''}</span><span class="dt">${act}</span></div>`;
+        return `<div class="row">${mailIcon}<span class="fr" style="color:#111;font-weight:700">${esc(s.name)}</span><span class="sj">${s.monthly ? '' : '금액은 메일에서 찾지 못했어요 · '}<em>${esc(s.sampleSum || s.sampleSubject || '')} · 최근 메일 ${stamp(s.last)}</em></span><span class="amt">${s.monthly ? '월 ' + won(s.monthly) : ''}</span><span class="dt">${act}</span></div>`;
       }).join('');
     }
     const kinds = [['bill', '정기 납부·금융'], ['pay', '쇼핑·결제'], ['account', '가입·알림'], ['ad', '광고만 오는 곳']];
@@ -210,7 +210,7 @@ a{color:#1e6fd9;text-decoration:none}
       if (!xs.length) continue;
       const open = st.subOpen === k;
       h += `<button type="button" class="row go pad" data-act="sub-open" data-k="${k}" aria-expanded="${open}"><span class="sj" style="color:#111">${t}</span><span class="dt">${xs.length}곳 ${open ? '⌃' : '⌄'}</span></button>`;
-      if (open) h += xs.map((s) => `<button type="button" class="row go" data-act="open" data-id="${esc(s.sampleId)}" data-folder="${esc(s.sampleFolder)}">${mailIcon}<span class="fr">${esc(s.name)}</span><span class="sj"><em>메일 ${s.count}통</em></span><span class="dt">${stamp(s.last)}</span></button>`).join('');
+      if (open) h += xs.map((s) => `<button type="button" class="row go" data-act="open" data-id="${esc(s.sampleId)}" data-folder="${esc(s.sampleFolder)}">${mailIcon}<span class="fr">${esc(s.name)}</span><span class="sj"><b>${esc(s.sampleSubject || '')}</b><em>${s.sampleSum ? ' — ' + esc(s.sampleSum) : ''}${s.count > 1 ? ` · 외 ${s.count - 1}통` : ''}</em></span><span class="dt">${stamp(s.last)}</span></button>`).join('');
     }
     return h;
   }
