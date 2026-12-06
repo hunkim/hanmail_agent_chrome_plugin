@@ -311,7 +311,7 @@ a{color:#1e6fd9;text-decoration:none}
     const d = st.draft;
     if (d.loading) return `<div style="padding:18px 0;color:#414141">${esc(d.loading)}</div>`;
     if (d.error) return `<div style="padding:14px 0;color:#414141;line-height:1.7">${esc(d.error)}</div><div style="display:flex;gap:8px">${d.needAi ? '<button type="button" class="pri" data-act="tab" data-tab="settings">설정 열기</button>' : ''}<button type="button" class="chip" data-act="ask-back">다시 시키기</button></div>`;
-    if (d.answer != null) return `<div style="font-size:12px;color:#757575;margin-top:8px">${esc(d.question || '')}</div><div style="font-size:14px;line-height:1.6;margin:4px 0 8px">${esc(d.answer)}</div>${d.found.length ? `<div style="border-top:1px solid #f2f2f2">${d.found.map((x) => `<button type="button" class="ex" data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}" style="display:flex;gap:8px;align-items:baseline"><b style="flex:none;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.sender)}</b><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.subject)}</span><span style="flex:none;font-size:12px;color:rgba(17,17,17,.5)">${stamp(x.time).slice(0, 8)}</span></button>`).join('')}</div>` : ''}<div style="margin-top:10px"><button type="button" class="chip" data-act="ask-back">다시 시키기</button></div>`;
+    if (d.chat) return popChat(st);
     const opts = d.options.length > 1 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 2px">${d.options.map((o, i) => `<button type="button" class="chip sm${i === d.pick ? ' on' : ''}" data-act="draft-pick" data-i="${i}">${esc(o.label)}</button>`).join('')}</div>` : '';
     if (d.placed) return `<div style="font-size:13px;color:#414141;margin:8px 0 2px;line-height:1.6">메일쓰기 창에 넣었어요. 다른 답으로 바꿀 수 있어요.</div>${opts}`;
     return `<div style="font-size:13px;color:#414141;margin:8px 0 6px;line-height:1.6">${esc(d.note || '초안을 써 뒀어요. 고쳐 쓴 다음 메일쓰기 창에 넣으세요.')}</div>
@@ -320,6 +320,15 @@ a{color:#1e6fd9;text-decoration:none}
 <label class="fl" for="draft-body">본문</label><textarea id="draft-body" class="ta" data-field="draft">${esc(d.options[d.pick].body)}</textarea>
 <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="pri" data-act="draft-put">메일쓰기 창에 넣기</button><button type="button" class="chip" data-act="draft-copy">본문 복사</button>${d.srcId ? `<button type="button" class="chip" data-act="open" data-id="${esc(d.srcId)}" data-folder="${esc(d.srcFolder)}">원문 보기</button>` : ''}</div>
 <span class="fl">Agent는 보내기를 누르지 않아요. 확인하고 직접 보내 주세요.</span>`;
+  }
+  // 대화: 묻고 답한 것을 위에 쌓고, 맨 아래 입력창에서 바로 이어서 시킨다.
+  function popChat(st) {
+    const mail = (x) => `<button type="button" class="ex" data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}" style="display:flex;gap:8px;align-items:baseline"><b style="flex:none;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.sender)}</b><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.subject)}</span><span style="flex:none;font-size:12px;color:rgba(17,17,17,.5)">${stamp(x.time).slice(0, 8)}</span></button>`;
+    const turns = st.chat.map((t) => `<div style="font-size:12px;color:#757575;margin-top:10px">${esc(t.q)}</div>${t.a == null ? '<div style="font-size:14px;color:#757575;margin:4px 0 8px">편지함을 살펴보고 있어요…</div>' : `<div style="font-size:14px;line-height:1.6;margin:4px 0 8px">${esc(t.a)}</div>${t.found && t.found.length ? `<div style="border-top:1px solid #f2f2f2">${t.found.map(mail).join('')}</div>` : ''}`}`).join('');
+    const busy = st.chat.some((t) => t.a == null);
+    return `<div id="chat" style="max-height:340px;overflow-y:auto">${turns}</div>
+<div style="display:flex;gap:8px;margin-top:10px"><input id="ask" class="inp" data-field="ask" value="${esc(st.askText)}" aria-label="이어서 시킬 일" placeholder="이어서 물어보기" style="flex:1;min-width:0;height:40px;border-color:#1e84ff"><button type="button" class="pri" style="height:40px;font-size:14px" data-act="ask-go"${busy ? ' disabled' : ''}>시키기</button></div>
+<button type="button" class="ex" data-act="ask-back" style="font-size:12px;color:#757575;margin-top:4px">대화 지우고 처음으로</button>`;
   }
   function popAsk(st) {
     return `<div style="display:flex;gap:8px;margin-top:10px"><input id="ask" class="inp" data-field="ask" value="${esc(st.askText)}" aria-label="Agent에게 시킬 일" placeholder="메일 찾기, 물어보기, 메일 쓰기" style="flex:1;min-width:0;height:40px;border-color:#1e84ff"><button type="button" class="pri" style="height:40px;font-size:14px" data-act="ask-go">시키기</button></div>

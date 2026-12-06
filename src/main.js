@@ -21,7 +21,7 @@
     done: new Set(saved.done || []), adSel: new Set(), toast: null, lastMove: null,
     cfg: { enabled: true, key: '' }, aiOn: false, aiNote: '',
     prefs: { show: saved.show !== false, ch: saved.ch || 'nolgu', count: saved.count || 500, seenIntro: !!saved.seenIntro },
-    dueFilter: 'all', subOpen: null, mail: null, pop: null, askText: '', draft: null, reading: null, demo: null, composeMock: null,
+    dueFilter: 'all', subOpen: null, mail: null, pop: null, askText: '', chat: [], draft: null, reading: null, demo: null, composeMock: null,
     rect: { left: 251, top: 71 },
   };
   const persist = () => { try { localStorage.setItem(STORE, JSON.stringify({ done: [...st.done], ...st.prefs })); } catch (e) {} };
@@ -283,30 +283,38 @@
     ].join('. ');
   }
 
+  // 대화 화면을 다시 그리고, 맨 아래로 내려 입력창에 커서를 둔다.
+  function paintChat() {
+    paintFloat();
+    const c = shadow.getElementById('chat'); if (c) c.scrollTop = c.scrollHeight;
+    const i = shadow.getElementById('ask'); if (i) i.focus();
+  }
   async function runCommand() {
     const text = st.askText.trim();
-    if (!text) return;
+    if (!text || st.chat.some((t) => t.a == null)) return;
     const title = 'Agent에게 시키기';
-    const fail = (error) => { st.draft = { title, error }; paintFloat(); };
-    st.draft = { title, loading: '편지함을 살펴보고 있어요' }; paintFloat();
+    const turn = { q: text, a: null, found: [] };
+    const say = (a, found) => { turn.a = a; turn.found = found || []; st.draft = { title, chat: true }; paintChat(); };
+    const history = st.chat.slice(-3).map((t) => ({ q: t.q, a: t.a, ids: t.found.map((x) => x.id) }));
+    st.chat.push(turn); st.askText = ''; st.draft = { title, chat: true }; paintChat();
     try {
       let r;
       const pool = mailsCache.filter((m) => !HMA.engine.isAd(m) && !['SPAM', 'TRASH', 'SENT', 'DRAFT'].includes(m.folderId));
       if (st.aiOn) {
         if (llmCache) for (const m of pool) m.hint = llmCache[m.id] || null;
-        r = await HMA.llm.command(text, pool, textOf, { key: st.cfg.key, facts: facts() });
+        r = await HMA.llm.command(text, pool, textOf, { key: st.cfg.key, facts: facts(), history });
       }
       else if (st.mode === 'sample' && HMA.sampleDrafts) r = HMA.sampleDrafts.command(text, pool);
-      else return needAi('시킨 일을 하려면');
+      else { st.chat.pop(); return needAi('시킨 일을 하려면'); }
       if (r.kind === 'answer') {
         if (r.go && r.tab) openTab(r.tab);
-        st.draft = { title, question: text, answer: r.answer, found: r.mails.map((m) => ({ id: m.id, folderId: m.folderId, sender: m.from.name || m.from.addr, subject: m.subject, time: HMA.engine.parseTime(m.recvTime) })) };
-        return paintFloat();
+        return say(r.answer, r.mails.map((m) => ({ id: m.id, folderId: m.folderId, sender: m.from.name || m.from.addr, subject: m.subject, time: HMA.engine.parseTime(m.recvTime) })));
       }
-      if (r.unsupported) return fail(r.answer || '메일을 찾거나, 편지함에 대해 묻거나, 메일을 써 달라고 시킬 수 있어요. 보내기·지우기는 직접 해 주세요.');
-      if (r.notFound) return fail('관련된 메일을 찾지 못했어요. 보낸 곳이나 날짜를 넣어서 다시 시켜 보세요.');
+      if (r.unsupported) return say(r.answer || '메일을 찾거나, 편지함에 대해 묻거나, 메일을 써 달라고 시킬 수 있어요. 보내기·지우기는 직접 해 주세요.');
+      if (r.notFound) return say('관련된 메일을 찾지 못했어요. 보낸 곳이나 날짜를 넣어서 다시 시켜 보세요.');
+      turn.a = '메일을 써서 메일쓰기 창에 넣었어요.';
       showDraft(r.mail, 'Agent가 쓴 메일', r.subject, [{ label: '초안', body: r.body }], '');
-    } catch (e) { fail('시킨 일을 하지 못했어요. ' + (e.message || '')); }
+    } catch (e) { say('시킨 일을 하지 못했어요. ' + (e.message || '')); }
   }
 
   // 초안을 메일쓰기 창에 넣는다. 답이 여러 개면 작은 말풍선에서 다른 답으로 바꿀 수 있다.
@@ -371,13 +379,13 @@
     else if (a === 'fab') {
       st.prefs.seenIntro = true; persist();
       st.pop = st.pop === 'ask' ? null : 'ask';
-      paintFloat();
-      const i = shadow.getElementById('ask'); if (i) i.focus();
+      if (st.pop && !st.draft && st.chat.length) st.draft = { title: 'Agent에게 시키기', chat: true }; // 하던 대화를 이어서 보여 준다
+      paintChat();
     }
     else if (a === 'pop-close') { st.pop = null; st.draft = null; paintFloat(); }
     else if (a === 'ask-ex') { st.askText = ds.text; runCommand(); }
     else if (a === 'ask-go') runCommand();
-    else if (a === 'ask-back') { st.draft = null; paintFloat(); const i = shadow.getElementById('ask'); if (i) i.focus(); }
+    else if (a === 'ask-back') { st.draft = null; st.chat = []; paintFloat(); const i = shadow.getElementById('ask'); if (i) i.focus(); }
     else if (a === 'draft-pick') pickDraft(+ds.i);
     else if (a === 'draft-put') putDraft();
     else if (a === 'draft-copy') { navigator.clipboard.writeText(st.draft.options[st.draft.pick].body).then(() => toast('본문을 복사했어요'), () => toast('복사하지 못했어요')); }
