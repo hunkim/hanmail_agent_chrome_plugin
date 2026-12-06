@@ -29,6 +29,15 @@
     return d.split('.').slice(-n).join('.');
   }
 
+  // 사람이 직접 쓴 메일이 아니라 서비스가 자동으로 보낸 메일(알림, 소식지, 영업 메일)인지 본다. 이런 메일은 답장할 대상이 아니다.
+  const AUTO_ADDR_RE = /(^|[._+-])(no-?reply|do-?not-?reply|notifications?|notify|alerts?|news(letter)?|digest|updates?|mailer|bounces?|marketing|promo(tions?)?|info|support|help|hello|team|billing|receipts?|orders?|service|admin|system|auto|bot|noti|webmaster|postmaster)([._+-]|@)/i;
+  const AUTO_DOMAIN_RE = /@(.*\.)?(github\.com|gitlab\.com|atlassian\.net|atlassian\.com|slack\.com|linkedin\.com|facebookmail\.com|google\.com|youtube\.com|notion\.so|medium\.com|substack\.com|mailchimp\.com|sendgrid\.net|amazonses\.com)$|@(e|eg|em|email|mail|mailer|news|mkt|marketing|info|notify|reply)\./i;
+  const AUTO_SUBJECT_RE = /^\s*((re|fwd?)\s*:\s*)*\[[\w.-]+\/[\w.-]+\]|\(PR #\d+\)|\(Issue #\d+\)|^\s*\[(github|jira|gitlab|slack)\]/i;
+  const BULK_TEXT_RE = /unsubscribe|opt[ -]?out|manage (your )?(email )?preferences|view (this email )?in (your )?browser|수신\s*거부|수신을 원(하지|치)|구독\s*(취소|해지)|메일\s*수신\s*동의|발신\s*전용|본 메일은 발신전용/i;
+  const isAutomated = (m) => {
+    const addr = (m.from && m.from.addr) || '', name = (m.from && m.from.name) || '';
+    return AUTO_ADDR_RE.test(addr) || AUTO_DOMAIN_RE.test(addr) || /\[bot\]|\bbot$/i.test(name) || AUTO_SUBJECT_RE.test(m.subject || '') || BULK_TEXT_RE.test(String(m.text || ''));
+  };
   const isAd = (m) => /^\s*[\(\[（]\s*광고\s*[\)\]）]/.test(m.subject || '') || m.folderId === 'PROMOTION';
   const cleanSubject = (s) => String(s || '').replace(/^\s*[\(\[（]\s*광고\s*[\)\]）]\s*/, '').replace(/^[\s★☆▶■●◆\-~]+/, '').trim();
 
@@ -279,7 +288,8 @@
         }
       }
 
-      if (ai && ai.reply) replies.push({ id: m.id, folderId: m.folderId, sender: m.from.name || s.name, subject: m.subject, sum: ai.sum, recv });
+      // 답장 필요는 사람이 직접 보낸 최근 2주 메일만 인정한다. AI가 답장 필요라고 해도 자동 발송 메일은 뺀다.
+      if (ai && ai.reply && !['ad', 'newsletter', 'security', 'account', 'purchase', 'delivery'].includes(ai.cat) && !isAd(m) && !isAutomated(m) && dday(recv, now) >= -14) replies.push({ id: m.id, folderId: m.folderId, sender: m.from.name || s.name, subject: m.subject, sum: ai.sum, recv });
       if (ai && ai.sub && !secure) s.kinds.add('sub');
       if (SIGNUP_RE.test(m.subject || '')) s.kinds.add('account');
       if (!s.kinds.size) s.kinds.add('account');
@@ -315,7 +325,7 @@
       subMonthly: services.filter((s) => s.kind === 'sub' && s.monthly).reduce((a, s) => a + s.monthly, 0),
       purchases: recentItems, monthTotal: monthItems.reduce((a, p) => a + p.amount, 0), monthCount: monthItems.length,
       deliveries: deliveries.sort((a, b) => a.date - b.date),
-      replies: replies.sort((a, b) => b.recv - a.recv),
+      replies: replies.sort((a, b) => b.recv - a.recv).slice(0, 7),
       ai: { count: aiCount, soft: softIds.size },
     };
   }

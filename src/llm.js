@@ -35,7 +35,8 @@
 - amount: 결제했거나 낼 금액(원, 정수). 여러 개면 총 결제금액. 모르면 null
 - merchant: 실제 판매자·서비스 이름. 결제 대행사가 보낸 메일이면 대행사가 아니라 가맹점 이름. 모르면 null
 - sub: 매달·매년 반복 결제되는 구독이면 true
-- reply: 받는 사람이 직접 답장을 써야 하는 메일이면 true. 자동 발송 메일은 false
+- reply: 사람이 받는 사람 개인에게 직접 써서 보낸 메일이고, 질문이나 요청에 답을 기다리고 있을 때만 true. 그 밖에는 모두 false.
+  반드시 false인 것: 서비스가 자동으로 보낸 알림(GitHub·GitLab·Jira·Slack의 댓글·PR·이슈·빌드 알림, 캘린더 알림), 소식지, 홍보·영업 메일(모르는 사람이 보낸 제안, 대출·채무 상담, 행사 초대 광고), 후기·설문 작성 요청, 영수증·배송 안내, 여러 사람에게 보낸 단체 메일. 확실하지 않으면 false
 - sum: 받는 사람이 알아야 할 핵심을 25자 이내 한국어 한 줄로. 날짜와 금액이 있으면 포함`;
 
   const store = {
@@ -152,7 +153,7 @@ kind는 메일이나 답장을 써 달라는 요청이면 write, 그 밖의 요�
 
     // mails: 본문 텍스트(text)가 채워진 메일. 이미 분류한 메일은 저장해 둔 결과를 쓴다.
     async classify(mails, { key, now = new Date(), onProgress, useCache = true } = {}) {
-      const cache = (useCache && (await store.get('hma.llmcache.v2'))) || {};
+      const cache = (useCache && (await store.get('hma.llmcache.v3'))) || {};
       const result = {};
       const todo = [];
       for (const m of mails) (cache[m.id] ? (result[m.id] = cache[m.id]) : todo.push(m));
@@ -174,7 +175,7 @@ kind는 메일이나 답장을 써 달라는 요청이면 write, 그 밖의 요�
         const merged = { ...cache, ...result };
         const keys = Object.keys(merged);
         for (const k of keys.slice(0, Math.max(0, keys.length - 3000))) delete merged[k];
-        await store.set('hma.llmcache.v2', merged);
+        await store.set('hma.llmcache.v3', merged);
       }
       return { result, failed, fresh: todo.length - failed, error: lastError };
     },

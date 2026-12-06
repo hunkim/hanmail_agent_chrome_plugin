@@ -4,7 +4,12 @@
   if (!HMA || document.getElementById('hma-root')) return;
 
   const hasExt = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id;
-  HMA.asset = (p) => (hasExt ? chrome.runtime.getURL(p) : (HMA.assetBase || '../') + p);
+  // 확장 프로그램을 새로 고치거나 업데이트하면 이미 열려 있던 탭의 이 코드는 더 이상 확장 기능을 쓸 수 없다.
+  const alive = () => { try { return !hasExt || !!chrome.runtime.id; } catch (e) { return false; } };
+  HMA.asset = (p) => {
+    if (!hasExt) return (HMA.assetBase || '../') + p;
+    try { return chrome.runtime.getURL(p); } catch (e) { return ''; }
+  };
   const isLive = location.hostname === 'mail.daum.net';
   const STORE = 'hma.v2', CACHE = 'hma.mails', READING = 'hma.reading';
   const read = (s, k) => { try { return JSON.parse(s.getItem(k) || 'null'); } catch (e) { return null; } };
@@ -123,7 +128,7 @@
       st.data = HMA.engine.analyze(mails, new Date(), llmCache);
       st.adSel = pickAds();
     } catch (e) {
-      st.error = e && e.message ? e.message : String(e);
+      st.error = !alive() || /context invalidated/i.test(String(e && e.message)) ? 'Agent 분류함이 업데이트됐어요. 이 페이지를 새로 고쳐 주세요.' : (e && e.message ? e.message : String(e));
     }
     st.loading = false; paint();
   }
@@ -312,7 +317,7 @@
       if (!window.confirm('분석 결과와 API 키를 지울까요? 메일은 지워지지 않아요.')) return;
       st.cfg = { enabled: true, key: '' }; st.done = new Set();
       sessionStorage.removeItem(CACHE); sessionStorage.removeItem(READING);
-      Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set('hma.llmcache.v2', {})]).then(() => { persist(); load(true); toast('지웠어요'); });
+      Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set('hma.llmcache.v3', {})]).then(() => { persist(); load(true); toast('지웠어요'); });
     }
   }
 
@@ -355,7 +360,15 @@
     if (st.open && ev.target.closest && ev.target.closest('.doc-gnb, .doc-header') && !ev.target.closest('#hma-menu')) closeView();
   }, true);
   let lastHref = location.href;
-  setInterval(() => {
+  const tick = setInterval(() => {
+    if (!alive()) {
+      // 옛 코드는 화면에서 물러나고, 새로 고침을 안내한다.
+      clearInterval(tick);
+      const old = document.getElementById('hma-menu'); if (old) old.remove();
+      document.body.classList.remove('hma-open');
+      root.innerHTML = '<div style="position:fixed;right:24px;bottom:24px;z-index:2147483000;background:#333;color:#fff;font:13px/1.5 sans-serif;padding:12px 16px;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.2)">Agent 분류함이 업데이트됐어요. 이 페이지를 새로 고쳐 주세요.</div>';
+      return;
+    }
     paintMenu();
     if (location.href === lastHref) return;
     lastHref = location.href;
