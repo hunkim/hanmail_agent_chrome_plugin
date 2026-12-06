@@ -20,7 +20,24 @@
   }
   const escHtml = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
+  const findFrame = () => {
+    const f = document.querySelector('iframe[name="tx_canvas_wysiwyg"]');
+    return f && f.contentDocument && f.contentDocument.body && f.contentDocument.body.isContentEditable ? f : null;
+  };
+  function writeBody(frame, body) {
+    const doc = frame.contentDocument;
+    doc.body.innerHTML = String(body || '').split('\n').map((l) => `<p>${l ? escHtml(l) : '<br>'}</p>`).join('');
+    doc.body.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   HMA.compose = {
+    // 열려 있는 메일쓰기 창의 본문만 바꾼다.
+    setBody(body) {
+      const frame = findFrame();
+      if (!frame) return false;
+      writeBody(frame, body);
+      return true;
+    },
     // 다 채웠으면 true, 메일쓰기 창을 찾지 못했거나 일부만 채웠으면 false를 돌려준다.
     async open({ to, subject, body }) {
       try {
@@ -40,14 +57,9 @@
           toEl.dispatchEvent(new FocusEvent('blur', { bubbles: true }));
         } else if (to) ok = false;
         setValue(subj, subject || '');
-        const frame = await waitFor(() => {
-          const f = document.querySelector('iframe[name="tx_canvas_wysiwyg"]');
-          return f && f.contentDocument && f.contentDocument.body && f.contentDocument.body.isContentEditable ? f : null;
-        });
+        const frame = await waitFor(findFrame);
         if (!frame) return false;
-        const doc = frame.contentDocument;
-        doc.body.innerHTML = String(body || '').split('\n').map((l) => `<p>${l ? escHtml(l) : '<br>'}</p>`).join('');
-        doc.body.dispatchEvent(new Event('input', { bubbles: true }));
+        writeBody(frame, body);
         return ok;
       } catch (e) {
         return false;

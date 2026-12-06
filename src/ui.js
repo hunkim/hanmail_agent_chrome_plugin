@@ -300,6 +300,7 @@ a{color:#1e6fd9;text-decoration:none}
     if (d.loading) return `<div style="padding:18px 0;color:#414141">${esc(d.loading)}</div>`;
     if (d.error) return `<div style="padding:14px 0;color:#414141;line-height:1.7">${esc(d.error)}</div><div style="display:flex;gap:8px">${d.needAi ? '<button type="button" class="pri" data-act="tab" data-tab="settings">설정 열기</button>' : ''}<button type="button" class="chip" data-act="ask-back">다시 시키기</button></div>`;
     const opts = d.options.length > 1 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 2px">${d.options.map((o, i) => `<button type="button" class="chip sm${i === d.pick ? ' on' : ''}" data-act="draft-pick" data-i="${i}">${esc(o.label)}</button>`).join('')}</div>` : '';
+    if (d.placed) return `<div style="font-size:13px;color:#414141;margin:8px 0 2px;line-height:1.6">메일쓰기 창에 넣었어요. 다른 답으로 바꿀 수 있어요.</div>${opts}`;
     return `<div style="font-size:13px;color:#414141;margin:8px 0 6px;line-height:1.6">${esc(d.note || '초안을 써 뒀어요. 고쳐 쓴 다음 메일쓰기 창에 넣으세요.')}</div>
 <div class="kv"><span>받는사람</span><span>${esc(d.toName ? `${d.toName} <${d.to}>` : d.to || '찾지 못했어요. 직접 넣어 주세요.')}</span></div>
 <div class="kv"><span>제목</span><span>${esc(d.subject)}</span></div>${opts}

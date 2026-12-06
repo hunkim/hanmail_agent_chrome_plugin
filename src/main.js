@@ -207,7 +207,7 @@
       title, to, toName: mail.from.name || '', subject, options, pick: 0, srcId: mail.id, srcFolder: mail.folderId,
       note: note + (noReply(to) ? ' 받는 주소가 회신을 받지 않는 주소일 수 있어요.' : ''),
     };
-    paintFloat();
+    return putDraft(); // 따로 확인하는 단계 없이 메일쓰기 창에 바로 넣는다.
   }
   const needAi = (what) => {
     const error = st.cfg.key
@@ -249,19 +249,36 @@
     } catch (e) { st.draft = { title: 'Agent에게 시키기', error: '메일을 쓰지 못했어요. ' + (e.message || '') }; paintFloat(); }
   }
 
+  // 초안을 메일쓰기 창에 넣는다. 답이 여러 개면 작은 말풍선에서 다른 답으로 바꿀 수 있다.
   async function putDraft() {
     const d = st.draft;
     if (!d || !d.options) return;
     const payload = { to: d.to, toName: d.toName, subject: d.subject, body: d.options[d.pick].body };
+    const more = d.options.length > 1;
     if (st.mode === 'sample') {
-      st.composeMock = payload; st.pop = null; st.draft = null;
+      st.composeMock = payload; d.placed = true; st.pop = more ? 'ask' : null;
+      if (!more) st.draft = null;
       return openTab('compose');
     }
     closeView();
     st.pop = null; paintFloat();
     const ok = await HMA.compose.open(payload);
-    if (ok) { st.draft = null; toast('메일쓰기 창에 넣었어요. 확인하고 보내기를 눌러 주세요.'); }
-    else { st.pop = 'ask'; paintFloat(); toast('메일쓰기 창에 다 넣지 못했어요. 본문을 복사해서 붙여 넣어 주세요.'); }
+    if (ok) {
+      d.placed = true; st.pop = more ? 'ask' : null;
+      if (!more) st.draft = null;
+      paintFloat();
+      toast('메일쓰기 창에 넣었어요. 확인하고 보내기를 눌러 주세요.' + (noReply(d.to) ? ' 받는 주소가 회신을 받지 않는 주소일 수 있어요.' : ''));
+    } else { st.pop = 'ask'; paintFloat(); toast('메일쓰기 창에 다 넣지 못했어요. 본문을 복사해서 붙여 넣어 주세요.'); }
+  }
+  function pickDraft(i) {
+    const d = st.draft;
+    d.pick = i;
+    if (d.placed) {
+      const body = d.options[i].body;
+      if (st.mode === 'sample') { st.composeMock.body = body; paintView(); }
+      else if (!HMA.compose.setBody(body)) toast('메일쓰기 창을 찾지 못했어요');
+    }
+    paintFloat();
   }
 
   function exportCsv() {
@@ -299,7 +316,7 @@
     else if (a === 'ask-ex') { st.askText = ds.text; runCommand(); }
     else if (a === 'ask-go') runCommand();
     else if (a === 'ask-back') { st.draft = null; paintFloat(); const i = shadow.getElementById('ask'); if (i) i.focus(); }
-    else if (a === 'draft-pick') { st.draft.pick = +ds.i; paintFloat(); }
+    else if (a === 'draft-pick') pickDraft(+ds.i);
     else if (a === 'draft-put') putDraft();
     else if (a === 'draft-copy') { navigator.clipboard.writeText(st.draft.options[st.draft.pick].body).then(() => toast('본문을 복사했어요'), () => toast('복사하지 못했어요')); }
     else if (a === 'mock-send') toast('샘플 화면이라 실제로 보내지 않아요');
