@@ -4,7 +4,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
       const cfg = (await chrome.storage.local.get('hma.llm'))['hma.llm'] || {};
-      if (!cfg.enabled || !cfg.key) throw new Error('AI 분류가 꺼져 있거나 API 키가 없어요');
+      const enabled = cfg.v === 2 ? cfg.enabled !== false : true; // AI 분류는 기본으로 켜져 있다
+      if (!enabled || !cfg.key) throw new Error('AI 분류가 꺼져 있거나 API 키가 없어요');
       const r = await fetch('https://api.upstage.ai/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },

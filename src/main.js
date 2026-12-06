@@ -14,7 +14,7 @@
     open: false, tab: 'today', mode: isLive ? 'live' : 'sample',
     loading: true, progress: '', error: null, data: null,
     done: new Set(saved.done || []), adSel: new Set(), toast: null, lastMove: null,
-    cfg: { enabled: false, key: '' }, aiOn: false, aiNote: '',
+    cfg: { enabled: true, key: '' }, aiOn: false, aiNote: '',
     prefs: { show: saved.show !== false, ch: saved.ch || 'nolgu', count: saved.count || 500, seenIntro: !!saved.seenIntro },
     dueFilter: 'all', subOpen: null, pop: null, askText: '', draft: null, reading: null, demo: null, composeMock: null,
     rect: { left: 251, top: 71 },
@@ -207,7 +207,7 @@
   const needAi = (what) => {
     const error = st.cfg.key
       ? `${what} AI 분류를 켜야 해요. API 키는 들어 있으니, 설정에서 "AI 분류"를 체크하고 [저장]을 눌러 주세요.`
-      : `${what} AI 분류를 켜야 해요. 설정에서 Upstage API 키를 넣고 [저장]을 눌러 주세요.`;
+      : `${what} Upstage API 키가 필요해요. 설정에서 키를 넣고 [저장]을 눌러 주세요.`;
     st.draft = { title: 'Agent에게 시키기', error, needAi: true }; paintFloat();
   };
 
@@ -306,12 +306,11 @@
     else if (a === 'set-ai') { st.cfg.enabled = !st.cfg.enabled; paintView(); }
     else if (a === 'set-save') {
       st.cfg.key = (st.cfg.key || '').trim();
-      if (st.cfg.enabled && !st.cfg.key) { toast('API 키를 입력해 주세요'); return; }
-      HMA.llm.saveConfig(st.cfg).then(() => { sessionStorage.removeItem(CACHE); st.tab = 'today'; load(true); toast('저장했어요'); });
+      HMA.llm.saveConfig(st.cfg).then(() => { sessionStorage.removeItem(CACHE); st.tab = 'today'; load(true); toast(st.cfg.enabled && !st.cfg.key ? '저장했어요. AI 기능은 API 키를 넣으면 켜져요' : '저장했어요'); });
     }
     else if (a === 'wipe') {
       if (!window.confirm('분석 결과와 API 키를 지울까요? 메일은 지워지지 않아요.')) return;
-      st.cfg = { enabled: false, key: '' }; st.done = new Set();
+      st.cfg = { enabled: true, key: '' }; st.done = new Set();
       sessionStorage.removeItem(CACHE); sessionStorage.removeItem(READING);
       Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set('hma.llmcache.v2', {})]).then(() => { persist(); load(true); toast('지웠어요'); });
     }

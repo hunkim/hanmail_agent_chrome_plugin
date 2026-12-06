@@ -143,8 +143,12 @@ kind는 메일이나 답장을 써 달라는 요청이면 write, 그 밖의 요�
     },
 
     MODEL, store,
-    async config() { return (await store.get('hma.llm')) || { enabled: false, key: '' }; },
-    async saveConfig(cfg) { await store.set('hma.llm', cfg); },
+    // AI 분류는 기본으로 켜 둔다. 키가 있어야 실제로 동작한다. 사용자가 직접 끈 경우(v 2로 저장된 설정)만 꺼진 채로 둔다.
+    async config() {
+      const c = (await store.get('hma.llm')) || {};
+      return { enabled: c.v === 2 ? c.enabled !== false : true, key: c.key || '', v: 2 };
+    },
+    async saveConfig(cfg) { await store.set('hma.llm', { ...cfg, v: 2 }); },
 
     // mails: 본문 텍스트(text)가 채워진 메일. 이미 분류한 메일은 저장해 둔 결과를 쓴다.
     async classify(mails, { key, now = new Date(), onProgress, useCache = true } = {}) {
