@@ -21,7 +21,7 @@
     done: new Set(saved.done || []), adSel: new Set(), toast: null, lastMove: null,
     cfg: { enabled: true, key: '' }, aiOn: false, aiNote: '',
     prefs: { show: saved.show !== false, ch: saved.ch || 'nolgu', count: saved.count || 500, seenIntro: !!saved.seenIntro },
-    dueFilter: 'all', subOpen: null, pop: null, askText: '', draft: null, reading: null, demo: null, composeMock: null,
+    dueFilter: 'all', subOpen: null, mail: null, pop: null, askText: '', draft: null, reading: null, demo: null, composeMock: null,
     rect: { left: 251, top: 71 },
   };
   const persist = () => { try { localStorage.setItem(STORE, JSON.stringify({ done: [...st.done], ...st.prefs })); } catch (e) {} };
@@ -139,16 +139,29 @@
 
   // ---------- 화면 열고 닫기 ----------
   function openTab(tab) {
-    st.open = true; st.tab = tab;
+    st.open = true; st.tab = tab; st.mail = null;
     if (st.pop === 'reading') st.pop = null;
     paint();
     const sc = shadow.querySelector('[data-scroll]');
     if (sc) sc.scrollTop = 0;
   }
-  function closeView() { if (!st.open) return; st.open = false; paintMenu(); paintView(); }
+  function closeView() { if (!st.open) return; st.open = false; st.mail = null; paintMenu(); paintView(); }
 
+  // 메일을 Agent 화면 안에서 바로 보여 준다. 본문 조회는 읽음 표시를 바꾸지 않는다.
+  const escText = (t) => String(t || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   function openMail(id, folder) {
-    if (st.mode === 'sample') { toast('샘플 메일이라 열 수 없어요'); return; }
+    const m = mailsCache.find((x) => x.id === id);
+    if (!m) return st.mode === 'sample' ? toast('샘플 메일이라 열 수 없어요') : openOrig(id, folder);
+    const sc = shadow.querySelector('[data-scroll]');
+    if (sc) st.listScroll = sc.scrollTop;
+    const mail = st.mail = { id, folder: folder || m.folderId, subject: m.subject, name: m.from.name, addr: m.from.addr, time: HMA.engine.parseTime(m.recvTime), html: null };
+    paintView();
+    const show = (html, error) => { if (st.mail !== mail) return; mail.html = html; mail.error = error || null; paintView(); };
+    if (st.mode === 'sample') return show(`<div style="white-space:pre-wrap">${escText(m.text)}</div>`);
+    HMA.api.body(id).then((h) => show(h || '<p>본문이 비어 있어요.</p>'), () => show('', '메일을 불러오지 못했어요. "다음 메일에서 열기"로 열어 보세요.'));
+  }
+  function openOrig(id, folder) {
+    if (st.mode === 'sample') { toast('샘플 화면이라 다음 메일로 이동하지 않아요'); return; }
     const item = st.data && st.data.deadlines.find((x) => x.id === id);
     if (item) {
       const svc = st.data.services.find((s) => s.name === item.sender);
@@ -298,6 +311,8 @@
     else if (a === 'refresh') { sessionStorage.removeItem(CACHE); load(true); }
     else if (a === 'open') { if (ev) ev.preventDefault(); openMail(ds.id, ds.folder); }
     else if (a === 'reply') draftReply(ds.id);
+    else if (a === 'mail-back') { st.mail = null; paintView(); const sc = shadow.querySelector('[data-scroll]'); if (sc) sc.scrollTop = st.listScroll || 0; }
+    else if (a === 'mail-orig') { if (st.mail) openOrig(st.mail.id, st.mail.folder); }
     else if (a === 'done') { st.done.add(ds.id); persist(); st.pop = null; st.reading = null; sessionStorage.removeItem(READING); paint(); toast('챙긴 것으로 표시했어요'); }
     else if (a === 'due-filter') { st.dueFilter = ds.f; paintView(); }
     else if (a === 'sub-open') { st.subOpen = st.subOpen === ds.k ? null : ds.k; paintView(); }

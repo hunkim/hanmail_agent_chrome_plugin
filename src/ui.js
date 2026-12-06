@@ -82,6 +82,7 @@ a{color:#1e6fd9;text-decoration:none}
 .chip.sm{height:26px;font-size:13px;padding:0 8px}
 .chip:disabled{color:#bbb;cursor:default}
 .round{margin-left:auto;width:32px;height:32px;border-radius:16px;border:1px solid #d4d4d8;background:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.mailhead{padding:14px 10px 12px;border-bottom:1px solid #e0e0e0}.mailhead h1{margin:0 0 6px;font-size:18px;font-weight:700;line-height:1.4}.mailhead div{font-size:13px;color:#414141;display:flex;gap:6px;align-items:baseline}.mailhead span{margin-left:auto;color:rgba(17,17,17,.5)}.mailbody{display:block;width:100%;height:calc(100vh - 290px);min-height:240px;border:0;margin-top:8px;background:#fff}
 .tbar{display:flex;align-items:center;gap:4px;margin-top:22px;min-height:38px;flex:none;padding-left:11px}
 .tb{height:32px;padding:0 11px;border:1px solid transparent;border-radius:3px;background:none;font-size:13px;color:#111;cursor:pointer}
 .tb.on{font-weight:700;border-color:rgba(0,0,0,.14)}
@@ -272,6 +273,14 @@ a{color:#1e6fd9;text-decoration:none}
 <div style="margin-top:14px;border-top:1px solid #e0e0e0;padding:18px 4px;max-width:700px;line-height:1.85;white-space:pre-wrap;overflow-y:auto">${esc(c.body)}</div>`;
   }
 
+  // 메일 한 통을 Agent 화면 안에서 보여 준다. 본문은 스크립트가 돌지 않는 틀 안에 넣는다.
+  function vMail(st) {
+    const x = st.mail;
+    const doc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:"><base target="_blank"><style>body{margin:0;padding:4px 2px;font:14px/1.6 AppleSDGothicNeo-Regular,'Malgun Gothic',sans-serif;color:#111;word-break:break-word}img{max-width:100%;height:auto}table{max-width:100%}</style>${x.html || ''}`;
+    const body = x.error ? note(esc(x.error)) : x.html == null ? note('메일을 불러오는 중이에요') : `<iframe class="mailbody" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="메일 본문" srcdoc="${esc(doc)}"></iframe>`;
+    return `<div class="tbar"><button type="button" class="tb" data-act="mail-back">‹ 목록</button><button type="button" class="tb" data-act="reply" data-id="${esc(x.id)}">답장 쓰기</button><button type="button" class="tb" data-act="mail-orig" style="margin-left:auto">다음 메일에서 열기</button></div>
+<div class="mailhead"><h1>${esc(x.subject || '(제목 없음)')}</h1><div><b>${esc(x.name || x.addr || '')}</b>${x.name && x.addr ? ` &lt;${esc(x.addr)}&gt;` : ''}<span>${x.time ? stamp(x.time) : ''}</span></div></div>${body}`;
+  }
   function view(st) {
     if (!st.open) return '';
     const pos = `left:${st.rect.left}px;top:${st.rect.top}px`;
@@ -279,6 +288,7 @@ a{color:#1e6fd9;text-decoration:none}
     if (st.tab === 'compose' && st.composeMock) return `<div class="view" style="${pos}">${vCompose(st)}</div>`;
     const m = model(st);
     const chips = `<div class="chips">${BOXES.map((b) => `<button type="button" class="chip${st.tab === b.id ? ' on' : ''}" data-act="tab" data-tab="${b.id}">${b.name}${m && m.counts[b.id] ? ' ' + m.counts[b.id] : ''}</button>`).join('')}<button type="button" class="round" data-act="tab" data-tab="settings" aria-label="Agent 분류함 설정">${svg(ICON.gear)}</button></div>`;
+    if (st.mail) return `<div class="view" style="${pos}">${chips}${vMail(st)}</div>`;
     let bar = '', body = '';
     if (st.error) body = notice('오류', esc(st.error)) + note('<button type="button" class="chip" data-act="refresh">다시 시도</button>');
     else if (st.loading || !m) body = notice('Agent', esc(st.progress || '편지함을 살펴보는 중이에요'));
