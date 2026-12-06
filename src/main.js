@@ -204,7 +204,12 @@
     };
     paintFloat();
   }
-  const needAi = (what) => { st.draft = { title: 'Agent에게 시키기', error: `${what} AI 분류를 켜야 해요. 설정에서 켜고 Upstage API 키를 넣어 주세요.`, needAi: true }; paintFloat(); };
+  const needAi = (what) => {
+    const error = st.cfg.key
+      ? `${what} AI 분류를 켜야 해요. API 키는 들어 있으니, 설정에서 "AI 분류"를 체크하고 [저장]을 눌러 주세요.`
+      : `${what} AI 분류를 켜야 해요. 설정에서 Upstage API 키를 넣고 [저장]을 눌러 주세요.`;
+    st.draft = { title: 'Agent에게 시키기', error, needAi: true }; paintFloat();
+  };
 
   async function draftReply(id) {
     const mail = mailsCache.find((m) => m.id === id);
@@ -325,7 +330,15 @@
   });
   shadow.addEventListener('input', (ev) => {
     const f = ev.target.dataset && ev.target.dataset.field;
-    if (f === 'key') st.cfg.key = ev.target.value;
+    if (f === 'key') {
+      st.cfg.key = ev.target.value;
+      // 키를 넣으면 AI 분류를 함께 켠다. 입력 중인 칸의 초점을 잃지 않도록 다시 그리지 않고 체크만 바꾼다.
+      if (st.cfg.key.trim() && !st.cfg.enabled) {
+        st.cfg.enabled = true;
+        const box = shadow.getElementById('s-ai');
+        if (box) box.checked = true;
+      }
+    }
     else if (f === 'ask') st.askText = ev.target.value;
     else if (f === 'draft' && st.draft && st.draft.options) st.draft.options[st.draft.pick].body = ev.target.value;
   });
