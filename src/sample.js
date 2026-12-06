@@ -135,7 +135,13 @@
       ];
     },
     command(text, mails) {
-      if (!/메일|답장|써/.test(text)) return { unsupported: true };
+      if (!/써\s*줘|써줘|답장/.test(text)) {
+        // 샘플 화면에서는 낱말이 들어 있는 메일을 찾아서 보여 준다.
+        const words = String(text).toLowerCase().split(/[^0-9a-z가-힣]+/).filter((w) => w.length >= 2);
+        const ql = String(text).toLowerCase();
+        const found = mails.filter((m) => { const name = String(m.from.name || '').toLowerCase(); const t = `${name} ${m.subject}`.toLowerCase(); return (name.length >= 2 && ql.includes(name)) || words.some((w) => w.length >= 3 && t.includes(w)); }).slice(0, 8);
+        return { kind: 'answer', answer: found.length ? `관련 메일을 ${found.length}통 찾았어요.` : '맞는 메일을 찾지 못했어요. 보낸 곳 이름으로 물어보세요.', mails: found };
+      }
       const mail = mails.find((x) => /오늘의책상/.test(x.from.name));
       if (!mail) return { notFound: true };
       return { mail, subject: '[환불 요청] 주문번호 TD-10482', body: '안녕하세요, 오늘의책상 고객센터 담당자님.\n\n어제 주문한 상품의 환불을 요청드립니다.\n\n주문번호: TD-10482\n주문 상품: 원목 모니터 받침대 1개\n결제 금액: 89,000원 (카드 결제)\n환불 사유: [환불 사유를 적어 주세요]\n\n결제한 수단으로 환불 부탁드리며, 반품이 필요하면 절차를 안내해 주시기 바랍니다.\n\n감사합니다.' };

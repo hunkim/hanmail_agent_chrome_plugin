@@ -154,6 +154,7 @@
     if (!m) return st.mode === 'sample' ? toast('샘플 메일이라 열 수 없어요') : openOrig(id, folder);
     const sc = shadow.querySelector('[data-scroll]');
     if (sc) st.listScroll = sc.scrollTop;
+    if (!st.open) { st.open = true; paintMenu(); }
     const mail = st.mail = { id, folder: folder || m.folderId, subject: m.subject, name: m.from.name, addr: m.from.addr, time: HMA.engine.parseTime(m.recvTime), html: null };
     paintView();
     const show = (html, error) => { if (st.mail !== mail) return; mail.html = html; mail.error = error || null; paintView(); };
@@ -243,23 +244,44 @@
     } catch (e) { st.draft = { title: '답장 초안', error: '답장을 쓰지 못했어요. ' + (e.message || '') }; paintFloat(); }
   }
 
+  // 편지함 요약. 질문에 답할 때 근거로 쓴다.
+  function facts() {
+    const d = st.data;
+    if (!d) return '';
+    const won = HMA.ui.won, day = HMA.ui.day;
+    const due = d.deadlines.filter((x) => x.dday != null && x.dday >= 0).slice(0, 6).map((x) => `${x.sender} ${x.label || ''} ${day(x.date)}${x.amount ? ' ' + won(x.amount) : ''}`);
+    return [
+      `이번 달 메일로 확인된 지출 ${won(d.monthTotal)}(${d.monthCount}건)`,
+      `돈이 나가는 구독 ${d.subs.length}개${d.subMonthly ? ', 한 달 ' + won(d.subMonthly) : ''}${d.subs.length ? ': ' + d.subs.map((x) => x.name).join(', ') : ''}`,
+      `다가오는 마감·납부: ${due.join(' / ') || '없음'}`,
+      `쌓인 광고 ${d.ads.total != null ? d.ads.total : d.ads.campaigns.reduce((a, c) => a + c.ids.length, 0)}통`,
+    ].join('. ');
+  }
+
   async function runCommand() {
     const text = st.askText.trim();
     if (!text) return;
-    st.draft = { title: 'Agent에게 시키기', loading: '관련 메일을 찾고 있어요' }; paintFloat();
+    const title = 'Agent에게 시키기';
+    const fail = (error) => { st.draft = { title, error }; paintFloat(); };
+    st.draft = { title, loading: '편지함을 살펴보고 있어요' }; paintFloat();
     try {
       let r;
       const pool = mailsCache.filter((m) => !HMA.engine.isAd(m) && !['SPAM', 'TRASH', 'SENT', 'DRAFT'].includes(m.folderId));
       if (st.aiOn) {
         if (llmCache) for (const m of pool) m.hint = llmCache[m.id] || null;
-        r = await HMA.llm.command(text, pool, textOf, { key: st.cfg.key });
+        r = await HMA.llm.command(text, pool, textOf, { key: st.cfg.key, facts: facts() });
       }
       else if (st.mode === 'sample' && HMA.sampleDrafts) r = HMA.sampleDrafts.command(text, pool);
       else return needAi('시킨 일을 하려면');
-      if (r.unsupported) { st.draft = { title: 'Agent에게 시키기', error: '아직은 메일을 써 두는 일만 할 수 있어요. "…에게 …하는 메일 써 줘"처럼 시켜 보세요.' }; return paintFloat(); }
-      if (r.notFound) { st.draft = { title: 'Agent에게 시키기', error: '관련된 메일을 찾지 못했어요. 보낸 곳이나 날짜를 넣어서 다시 시켜 보세요.' }; return paintFloat(); }
-      showDraft(r.mail, 'Agent가 쓴 메일', r.subject, [{ label: '초안', body: r.body }], `"${r.mail.subject}" 메일을 찾아서 썼어요. [대괄호]로 남긴 곳은 직접 채워 주세요.`);
-    } catch (e) { st.draft = { title: 'Agent에게 시키기', error: '메일을 쓰지 못했어요. ' + (e.message || '') }; paintFloat(); }
+      if (r.kind === 'answer') {
+        if (r.go && r.tab) openTab(r.tab);
+        st.draft = { title, question: text, answer: r.answer, found: r.mails.map((m) => ({ id: m.id, folderId: m.folderId, sender: m.from.name || m.from.addr, subject: m.subject, time: HMA.engine.parseTime(m.recvTime) })) };
+        return paintFloat();
+      }
+      if (r.unsupported) return fail(r.answer || '메일을 찾거나, 편지함에 대해 묻거나, 메일을 써 달라고 시킬 수 있어요. 보내기·지우기는 직접 해 주세요.');
+      if (r.notFound) return fail('관련된 메일을 찾지 못했어요. 보낸 곳이나 날짜를 넣어서 다시 시켜 보세요.');
+      showDraft(r.mail, 'Agent가 쓴 메일', r.subject, [{ label: '초안', body: r.body }], '');
+    } catch (e) { fail('시킨 일을 하지 못했어요. ' + (e.message || '')); }
   }
 
   // 초안을 메일쓰기 창에 넣는다. 답이 여러 개면 작은 말풍선에서 다른 답으로 바꿀 수 있다.

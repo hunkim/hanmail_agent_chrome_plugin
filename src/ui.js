@@ -304,11 +304,12 @@ a{color:#1e6fd9;text-decoration:none}
   }
 
   // ---------- 둥둥이와 시키기 창 ----------
-  const EXAMPLES = ['어제 주문한 거 환불 요청 메일 써 줘', '가장 최근 청구서에 대해 문의하는 메일 써 줘', '모임 초대에 참석하겠다고 답장 써 줘'];
+  const EXAMPLES = ['오늘 온 메일 중에 중요한 것만 알려 줘', '쿠팡에서 온 메일 찾아 줘', '이번 달에 얼마 썼어?', '어제 주문한 거 환불 요청 메일 써 줘'];
   function popDraft(st) {
     const d = st.draft;
     if (d.loading) return `<div style="padding:18px 0;color:#414141">${esc(d.loading)}</div>`;
     if (d.error) return `<div style="padding:14px 0;color:#414141;line-height:1.7">${esc(d.error)}</div><div style="display:flex;gap:8px">${d.needAi ? '<button type="button" class="pri" data-act="tab" data-tab="settings">설정 열기</button>' : ''}<button type="button" class="chip" data-act="ask-back">다시 시키기</button></div>`;
+    if (d.answer != null) return `<div style="font-size:12px;color:#757575;margin-top:8px">${esc(d.question || '')}</div><div style="font-size:14px;line-height:1.6;margin:4px 0 8px">${esc(d.answer)}</div>${d.found.length ? `<div style="border-top:1px solid #f2f2f2">${d.found.map((x) => `<button type="button" class="ex" data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}" style="display:flex;gap:8px;align-items:baseline"><b style="flex:none;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.sender)}</b><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.subject)}</span><span style="flex:none;font-size:12px;color:rgba(17,17,17,.5)">${stamp(x.time).slice(0, 8)}</span></button>`).join('')}</div>` : ''}<div style="margin-top:10px"><button type="button" class="chip" data-act="ask-back">다시 시키기</button></div>`;
     const opts = d.options.length > 1 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 2px">${d.options.map((o, i) => `<button type="button" class="chip sm${i === d.pick ? ' on' : ''}" data-act="draft-pick" data-i="${i}">${esc(o.label)}</button>`).join('')}</div>` : '';
     if (d.placed) return `<div style="font-size:13px;color:#414141;margin:8px 0 2px;line-height:1.6">메일쓰기 창에 넣었어요. 다른 답으로 바꿀 수 있어요.</div>${opts}`;
     return `<div style="font-size:13px;color:#414141;margin:8px 0 6px;line-height:1.6">${esc(d.note || '초안을 써 뒀어요. 고쳐 쓴 다음 메일쓰기 창에 넣으세요.')}</div>
@@ -319,10 +320,10 @@ a{color:#1e6fd9;text-decoration:none}
 <span class="fl">Agent는 보내기를 누르지 않아요. 확인하고 직접 보내 주세요.</span>`;
   }
   function popAsk(st) {
-    return `<div style="display:flex;gap:8px;margin-top:10px"><input id="ask" class="inp" data-field="ask" value="${esc(st.askText)}" aria-label="Agent에게 시킬 일" placeholder="예: 어제 주문한 거 환불 요청 메일 써 줘" style="flex:1;min-width:0;height:40px;border-color:#1e84ff"><button type="button" class="pri" style="height:40px;font-size:14px" data-act="ask-go">시키기</button></div>
+    return `<div style="display:flex;gap:8px;margin-top:10px"><input id="ask" class="inp" data-field="ask" value="${esc(st.askText)}" aria-label="Agent에게 시킬 일" placeholder="메일 찾기, 물어보기, 메일 쓰기" style="flex:1;min-width:0;height:40px;border-color:#1e84ff"><button type="button" class="pri" style="height:40px;font-size:14px" data-act="ask-go">시키기</button></div>
 <div style="font-size:12px;font-weight:700;color:#757575;margin-top:14px">이렇게 시켜 보세요</div>
 ${EXAMPLES.map((e) => `<button type="button" class="ex" data-act="ask-ex" data-text="${esc(e)}">${esc(e)}</button>`).join('')}
-<span class="fl">Agent는 메일을 써서 메일쓰기 창에 넣어 두기만 해요. 보내기는 직접 눌러요.</span>`;
+<span class="fl">메일을 찾고, 편지함에 대해 답하고, 메일을 써 둬요. 보내기와 지우기는 직접 눌러요.</span>`;
   }
   function popReading(st) {
     const x = st.reading;
