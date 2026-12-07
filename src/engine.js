@@ -324,8 +324,12 @@
     purchases.sort((a, b) => a.time - b.time);
     const merged = [];
     for (const p of purchases) {
-      const dup = merged.find((q) => q.amount === p.amount && Math.abs(q.time - p.time) < 2 * 3600000);
-      if (dup) { dup.dupes = (dup.dupes || 1) + 1; if (dup.viaPg && !p.viaPg) { dup.merchant = p.merchant; dup.id = p.id; dup.folderId = p.folderId; } }
+      // 금액이 같거나, 한쪽이 외화 환산값이고 5% 안쪽으로 가까우면 같은 결제로 본다(해외 결제 영수증과 간편결제 알림).
+      const same = (q) => q.amount === p.amount || ((!!q.fx !== !!p.fx) && Math.abs(q.amount - p.amount) / Math.max(q.amount, p.amount) < 0.05);
+      const dup = merged.find((q) => same(q) && Math.abs(q.time - p.time) < 2 * 3600000);
+      if (dup) { dup.dupes = (dup.dupes || 1) + 1;
+        if (dup.fx && !p.fx) { dup.amount = p.amount; dup.fx = ''; if (p.viaPg) { dup.viaPg = false; } } // 실제로 빠져나간 원화 금액을 쓴다
+        else if (!dup.fx && p.fx && dup.viaPg) { dup.merchant = p.merchant; dup.id = p.id; dup.folderId = p.folderId; dup.subject = p.subject; dup.viaPg = false; } if (dup.viaPg && !p.viaPg) { dup.merchant = p.merchant; dup.id = p.id; dup.folderId = p.folderId; } }
       else merged.push({ ...p });
     }
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
