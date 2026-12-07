@@ -16,6 +16,7 @@ const GOLD = [
   ['동창 모임', 'none'], ['가입을 환영', 'none'], ['새 기기에서 로그인', 'none'], ['프로필을 조회', 'none'], ['인기 글', 'none'],
 ];
 const REPLY = ['동창 모임', '전세 계약 갱신'];
+const TODO = ['새로운 시간 제안', '공유 요청'];
 const MERCHANT = [['[토스페이먼츠] 결제 내역', '마켓컬리'], ['쿠팡(주)에서 결제', '쿠팡']];
 
 function score(mails, r, name) {
@@ -36,6 +37,10 @@ function score(mails, r, name) {
   wrong.forEach((w) => console.log(w));
   const replyHit = REPLY.filter((k) => r.replies.some((x) => x.subject.includes(k))).length;
   console.log(`   답장 필요 ${replyHit}/${REPLY.length}, 잘못 잡은 답장 ${r.replies.length - replyHit}건`);
+  r.replies.filter((x) => !REPLY.some((k) => x.subject.includes(k))).forEach((x) => console.log(`   잘못 잡은 답장: "${x.subject.slice(0, 30)}"`));
+  const todoHit = TODO.filter((k) => r.todos.some((x) => x.subject.includes(k))).length;
+  console.log(`   처리할 요청 ${todoHit}/${TODO.length}, 잘못 잡은 요청 ${r.todos.length - todoHit}건`);
+  r.todos.filter((x) => !TODO.some((k) => x.subject.includes(k))).forEach((x) => console.log(`   잘못 잡은 요청: "${x.subject.slice(0, 30)}"`));
   const mer = MERCHANT.filter(([k, v]) => r.purchases.some((p) => (p.subject.includes(k) || p.merchant === v) && p.merchant === v)).length;
   console.log(`   결제 대행사 메일의 가맹점 이름 ${mer}/${MERCHANT.length}`);
   return ok / n;

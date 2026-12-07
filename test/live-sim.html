@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- 가짜 다음 메일 API로 "실제 편지함" 흐름을 시험한다: GitHub 알림이 쏟아지는 편지함, 범위 밖으로 밀려난 청구서 기억, 새 메일만 받기.
+     실행: python3 -m http.server 8765 --directory extension 후 http://localhost:8765/test/live-sim.html (AI는 끈 채 규칙만 쓴다) -->
+<meta charset="utf-8">
+<title>live sim</title>
+<body>
+<div class="doc-header" style="height:60px"></div>
+<nav class="doc-gnb" style="position:fixed;left:0;top:60px;width:240px"><div class="snb_mail"><div class="menu_group">받은메일함</div></div></nav>
+<pre id="log" style="margin-left:260px;font-size:12px"></pre>
+<script>
+  localStorage.clear(); sessionStorage.clear();
+  window.HMA = { assetBase: '../', live: true };
+  const DAY = 86400000, p2 = (n) => String(n).padStart(2, '0');
+  const stamp = (d) => `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+  let seq = 0;
+  const box = []; // 최근 것이 앞
+  const add = (msAgo, name, addr, subject, html) => { const m = { id: 'M' + (++seq), folderId: 'INBOX', subject, recvTime: stamp(new Date(Date.now() - msAgo)), from: { name, addr }, to: { name: '', addr: 'me@hanmail.net' }, html }; box.push(m); return m; };
+  // 10일 동안: 하루 GitHub 알림 250통, 보통 메일 60통. 6일 전에 청구서, 5일 전에 영수증.
+  for (let i = 0; i < 10 * 310; i++) {
+    const ago = (i / 310) * DAY + 60000;
+    if (i % 31 < 25) add(ago, 'octo[bot]', 'notifications@github.com', `[upstage/solar] Fix tokenizer bug #${i} (PR #${i})`, 'PR');
+    else add(ago, '소식지 ' + (i % 7), `news${i % 7}@letter${i % 7}.example`, `이번 주 소식 ${i}`, '<p>이번 주 소식입니다. 수신거부</p>');
+  }
+  add(6 * DAY, 'KT', 'bill@kt.com', '[KT] 12월 통신요금 청구서', '<p>청구 금액 67,430원 납부 기한 ' + (() => { const d = new Date(Date.now() + 9 * DAY); return `${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())}`; })() + '</p>');
+  add(5 * DAY, '쿠팡', 'noreply@coupang.com', '[쿠팡] 주문하신 내역을 확인해주세요', '<p>총 결제금액 69,120원</p>');
+  add(5 * DAY + 3600000, 'GitHub', 'noreply@github.com', '[GitHub] Payment Receipt for upstage', '<p>We received payment for your GitHub plan. Total $4.00 USD</p>');
+  const sorted = () => box.slice().sort((a, b) => (a.recvTime < b.recvTime ? 1 : -1));
+  const calls = { list: 0, body: 0 };
+  window.SIM = { box, add, calls, sorted };
+</script>
+<script src="../src/sample.js"></script>
+<script src="../src/engine.js"></script>
+<script src="../src/api.js"></script>
+<script>
+  // api.js의 list·newest를 그대로 쓰되, 서버 응답만 흉내 낸다.
+  const realFetch = window.fetch;
+  window.fetch = async (url, opt) => {
+    const u = new URL(url, location.href);
+    if (u.hostname !== 'cmail.daum.net') return realFetch(url, opt);
+    const ok = (j) => new Response(JSON.stringify(j), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (u.pathname === '/v2/mails') {
+      SIM.calls.list++;
+      const folder = u.searchParams.get('folderId');
+      const all = folder === 'SENT' ? [] : SIM.sorted();
+      const off = +u.searchParams.get('offset'), lim = +u.searchParams.get('limit');
+      return ok({ total: all.length, mails: all.slice(off, off + lim).map(({ html, ...m }) => m) });
+    }
+    const id = decodeURIComponent(u.pathname.split('/').pop());
+    SIM.calls.body++;
+    const m = SIM.box.find((x) => x.id === id);
+    return ok({ contents: m ? m.html : '' });
+  };
+</script>
+<script src="../src/llm.js"></script>
+<script src="../src/compose.js"></script>
+<script src="../src/ui.js"></script>
+<script src="../src/main.js"></script>
+</body>

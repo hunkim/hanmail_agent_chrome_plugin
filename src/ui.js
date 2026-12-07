@@ -36,11 +36,13 @@
     const d = st.data;
     if (!d) return null;
     const live = d.deadlines.filter((x) => !st.done.has(x.id));
-    const urgent = live.filter((x) => x.dday != null && x.dday >= 0 && x.dday <= 2);
     const replies = d.replies.filter((x) => !st.done.has(x.id));
+    // 회신 기한이 있는 메일은 답장 칸에만 한 번 보여 준다.
+    const urgent = live.filter((x) => x.dday != null && x.dday >= 0 && x.dday <= 2 && !replies.some((r) => r.id === x.id));
+    const todos = (d.todos || []).filter((x) => !st.done.has(x.id));
     const waiting = (d.waiting || []).filter((x) => !st.done.has(x.id));
     const sum = (max) => live.filter((x) => x.dday != null && x.dday >= 0 && x.dday <= max && x.amount).reduce((a, x) => a + x.amount, 0);
-    return { live, urgent, replies, waiting, week: sum(7), month: sum(30), counts: { today: urgent.length + replies.length + waiting.length, due: live.length, subs: d.subs.length, ledger: 0, ads: d.ads.total } };
+    return { live, urgent, replies, todos, waiting, week: sum(7), month: sum(30), counts: { today: urgent.length + replies.length + todos.length + waiting.length, due: live.length, subs: d.subs.length, ledger: 0, ads: d.ads.total } };
   }
 
   // ---------- 왼쪽 메뉴에 끼워 넣는 Agent 분류함 ----------
@@ -173,6 +175,10 @@ a{color:#1e6fd9;text-decoration:none}
       h += sec('답장이 필요해 보여요') + m.replies.map((x) =>
         `<button type="button" class="row go un" data-act="reply" data-id="${esc(x.id)}">${mailIcon}<span class="fr">${esc(x.sender)}</span><span class="sj"><span class="tag b">답장</span><b>${esc(x.subject)}</b><em> — ${esc(x.sum || '')}</em></span><span class="amt">답장 쓰기 ›</span><span class="dt">${stamp(x.recv)}</span></button>`).join('');
     }
+    if (m.todos.length) {
+      h += sec('처리할 요청') + m.todos.map((x) =>
+        `<button type="button" class="row go un" data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}">${mailIcon}<span class="fr">${esc(x.sender)}</span><span class="sj"><span class="tag b">요청</span><b>${esc(x.subject)}</b>${x.sum ? `<em> — ${esc(x.sum)}</em>` : ''}</span><span class="amt">열어 보기 ›</span><span class="dt">${stamp(x.recv)}</span></button>`).join('');
+    }
     if (m.waiting.length) {
       h += sec('답을 기다리고 있어요') + m.waiting.map((x) =>
         `<button type="button" class="row go" data-act="nudge" data-id="${esc(x.id)}">${mailIcon}<span class="fr">${esc(x.to.name || x.to.addr)}</span><span class="sj"><span class="tag">${x.days}일째</span><b>${esc(x.subject)}</b><em> — 보낸 뒤로 답이 없어요</em></span><span class="amt">확인 메일 쓰기 ›</span><span class="dt">${stamp(x.sent)}</span></button>`).join('');
@@ -183,7 +189,7 @@ a{color:#1e6fd9;text-decoration:none}
         `<button type="button" class="row go" data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}">${mailIcon}<span class="fr">${esc(x.merchant)}</span><span class="sj"><span class="tag${x.dday != null && x.dday <= 1 ? ' b' : ''}">${x.dday == null ? '배송 중' : x.dday === 0 ? '오늘 도착' : x.dday === 1 ? '내일 도착' : day(x.date) + ' 도착'}</span>${esc(x.subject)}</span><span class="dt">${stamp(x.recv || x.date)}</span></button>`).join('');
     }
     if (!m.counts.today) h += note('오늘 챙길 메일이 없어요. 새 메일이 오면 다시 살펴볼게요.');
-    if (!st.aiOn) h += note(st.cfg && st.cfg.enabled ? '설정에 Upstage API 키를 넣으면 답장이 필요한 메일도 여기에 모아 드려요.' : 'AI 분류를 켜면 답장이 필요한 메일도 여기에 모아 드려요.');
+    if (!st.aiOn && !m.replies.length) h += note(st.cfg && st.cfg.enabled ? '설정에 Upstage API 키를 넣으면 답장이 필요한 메일도 여기에 모아 드려요.' : 'AI 분류를 켜면 답장이 필요한 메일도 여기에 모아 드려요.');
     return h;
   }
 
@@ -210,7 +216,7 @@ a{color:#1e6fd9;text-decoration:none}
     if (d.subs.length) {
       h += sec('돈이 나가는 구독') + d.subs.map((s) => {
         const act = s.manage ? `<a href="${esc(s.manage)}" target="_blank" rel="noopener noreferrer">해지·관리</a>` : `<a href="#" data-act="open" data-id="${esc(s.sampleId)}" data-folder="${esc(s.sampleFolder)}">메일 보기</a>`;
-        return `<div class="row">${mailIcon}<span class="fr" style="color:#111;font-weight:700">${esc(s.name)}</span><span class="sj">${s.monthly ? '' : '금액은 메일에서 찾지 못했어요 · '}<em>${esc(s.sampleSum || s.sampleSubject || '')} · 최근 메일 ${stamp(s.last)}</em></span><span class="amt">${s.monthly ? '월 ' + won(s.monthly) : ''}</span><span class="dt">${act}</span></div>`;
+        return `<div class="row">${mailIcon}<span class="fr" style="color:#111;font-weight:700">${esc(s.name)}</span><span class="sj">${s.monthly ? '' : '금액은 메일에서 찾지 못했어요 · '}<em>${esc(s.sampleSum || s.sampleSubject || '')} · 최근 메일 ${stamp(s.last)}</em></span><span class="amt"${s.monthlyFx ? ' title="외화 결제를 오늘 환율로 환산"' : ''}>${s.monthly ? '월 ' + (s.monthlyFx ? '약 ' : '') + won(s.monthly) : ''}</span><span class="dt">${act}</span></div>`;
       }).join('');
     }
     const kinds = [['bill', '정기 납부·금융'], ['pay', '쇼핑·결제'], ['account', '가입·알림'], ['ad', '광고만 오는 곳']];
@@ -265,7 +271,7 @@ a{color:#1e6fd9;text-decoration:none}
 <div class="set">
 <div class="srow"><label for="s-show">Agent 분류함 사용</label><div class="ct"><input id="s-show" type="checkbox" data-act="set-show" ${p.show ? 'checked' : ''} ${ck}><small>왼쪽 메뉴에 Agent 분류함을 보여 줘요.</small></div></div>
 <div class="srow" style="min-height:96px"><div class="lb">둥둥이 캐릭터</div><div class="ct">${chars}<small>오른쪽 아래에 떠 있는 Agent 버튼이에요.</small></div></div>
-<div class="srow"><label for="s-count">살펴볼 메일</label><div class="ct"><select id="s-count" class="inp" data-act="set-count">${counts}</select><small>많이 살펴볼수록 처음 정리하는 데 시간이 더 걸려요.</small></div></div>
+<div class="srow"><label for="s-count">살펴볼 메일</label><div class="ct"><select id="s-count" class="inp" data-act="set-count">${counts}</select><small>많이 살펴볼수록 처음 정리하는 데 시간이 더 걸려요. GitHub·GitLab 저장소 알림은 세지 않고 빼요.</small></div></div>
 <div class="srow"><label for="s-ai">AI 분류</label><div class="ct"><input id="s-ai" type="checkbox" data-act="set-ai" ${c.enabled ? 'checked' : ''} ${ck}><small>Solar Mini 4.5가 메일을 읽고 분류해요. 기본으로 켜져 있고, 아래에 API 키를 넣으면 동작해요.</small></div></div>
 <div class="srow"><label for="s-key">Upstage API 키</label><div class="ct"><input id="s-key" class="inp" type="password" data-field="key" value="${esc(c.key)}" placeholder="up_로 시작하는 키" autocomplete="off" style="width:300px"><small>이 브라우저에만 보관해요.</small></div></div>
 <div class="note" style="padding-left:200px;border-bottom:1px solid #f2f2f2">API 키를 넣으면 광고 표시가 없는 메일의 발신자, 제목, 본문 앞 700자를 Upstage로 보내요.<br>"(광고)" 메일과 프로모션함 메일은 보내지 않아요.<br>AI 결과는 분류와 초안 작성에만 쓰고, 메일을 보내거나 지우는 일은 AI가 하지 않아요.</div>
@@ -295,7 +301,10 @@ a{color:#1e6fd9;text-decoration:none}
     const x = st.mail;
     const doc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:"><base target="_blank"><style>body{margin:0;padding:4px 2px;font:14px/1.6 AppleSDGothicNeo-Regular,'Malgun Gothic',sans-serif;color:#111;word-break:break-word}img{max-width:100%;height:auto}table{max-width:100%}</style>${x.html || ''}`;
     const body = x.error ? note(esc(x.error)) : x.html == null ? note('메일을 불러오는 중이에요') : `<iframe class="mailbody" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="메일 본문" srcdoc="${esc(doc)}"></iframe>`;
-    return `<div class="tbar"><button type="button" class="tb" data-act="mail-back">‹ 목록</button><button type="button" class="tb" data-act="reply" data-id="${esc(x.id)}">답장 쓰기</button>${st.data && st.data.deadlines.some((d) => d.id === x.id && d.date) ? `<button type="button" class="tb" data-act="ics" data-id="${esc(x.id)}">일정 추가</button>` : ''}<button type="button" class="tb" data-act="mail-orig" style="margin-left:auto">다음 메일에서 열기</button></div>
+    // 오늘 챙길 것에 올라 있는 메일이면 다 챙긴 뒤 목록에서 내릴 수 있게 한다.
+    const m = model(st);
+    const onToday = m && !st.done.has(x.id) && [m.urgent, m.replies, m.todos].some((xs) => xs.some((y) => y.id === x.id));
+    return `<div class="tbar"><button type="button" class="tb" data-act="mail-back">‹ 목록</button><button type="button" class="tb" data-act="reply" data-id="${esc(x.id)}">답장 쓰기</button>${st.data && st.data.deadlines.some((d) => d.id === x.id && d.date) ? `<button type="button" class="tb" data-act="ics" data-id="${esc(x.id)}">일정 추가</button>` : ''}${onToday ? `<button type="button" class="tb" data-act="done" data-id="${esc(x.id)}">챙겼어요</button>` : ''}<button type="button" class="tb" data-act="mail-orig" style="margin-left:auto">다음 메일에서 열기</button></div>
 <div class="mailhead"><h1>${esc(x.subject || '(제목 없음)')}</h1><div><b>${esc(x.name || x.addr || '')}</b>${x.name && x.addr ? ` &lt;${esc(x.addr)}&gt;` : ''}<span>${x.time ? stamp(x.time) : ''}</span></div></div>${mailSum(x)}${body}`;
   }
   function view(st) {
@@ -374,7 +383,7 @@ ${EXAMPLES.map((e) => `<button type="button" class="ex" data-act="ask-ex" data-t
 
   // ---------- 데모 카드 ----------
   const SLIDES = [
-    { title: '오늘 챙길 것', desc: '오늘 놓치면 손해 보는 메일만 골라서 맨 위에 보여 줘요. 답장이 필요한 메일도 여기에 모여요.', ex: [['오늘 마감', '[가정통신문] 방과후학교 신청 안내', ''], ['D-1', '[밀리의서재] 정기결제 예정 안내', '9,900원'], ['답장', '전세 계약 갱신 의사 확인 부탁드립니다', '답장 쓰기 ›']] },
+    { title: '오늘 챙길 것', desc: '오늘 놓치면 손해 보는 메일만 골라서 맨 위에 보여 줘요. 답장이 필요한 메일과 처리할 요청(공유 요청, 일정 변경 제안)도 여기에 모여요.', ex: [['오늘 마감', '[가정통신문] 방과후학교 신청 안내', ''], ['D-1', '[밀리의서재] 정기결제 예정 안내', '9,900원'], ['답장', '전세 계약 갱신 의사 확인 부탁드립니다', '답장 쓰기 ›']] },
     { title: '마감·납부', desc: '납부일, 자동 결제일, 신청 마감을 날짜순으로 모아요. 메일마다 며칠 남았는지와 금액이 붙어요.', ex: [['D-2', 'Notion 무료 체험이 3일 후 종료됩니다', '14,000원'], ['D-3', 'KT 통신요금 청구서', '67,430원'], ['D-8', '자동차세 납부 안내', '213,400원']] },
     { title: '구독관리', desc: '매달 돈이 나가는 구독을 한곳에 모으고, 해지·관리 페이지로 바로 갈 수 있어요.', ex: [['인상', '넷플릭스 · 요금 인상 예정', '월 15,500원'], ['내일', '밀리의서재 · 내일 결제', '월 9,900원'], ['합계', '돈이 나가는 구독 6개', '월 66,590원']] },
     { title: '가계부', desc: '영수증과 결제 알림 메일을 모아 이번 달에 쓴 돈을 더해 줘요. 같은 결제를 알리는 메일은 하나로 합쳐요.', ex: [['결제', '[쿠팡] 주문하신 내역을 확인해주세요', '69,120원'], ['대행결제', '[토스페이먼츠] 결제 내역 안내 — 마켓컬리', '42,300원'], ['합계', '이번 달에 쓴 돈 · 결제 5건', '160,210원']] },

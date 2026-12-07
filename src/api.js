@@ -11,20 +11,27 @@
 
   HMA.api = {
     // 전체메일 목록. 스팸함과 휴지통은 포함되지 않는다.
-    async list(max = 500, folder = 'ALL') {
+    // keep: 남길 메일을 고르는 함수. 고른 메일이 max통이 될 때까지 더 읽는다(최대 60쪽).
+    // stopAt: 이미 받은 메일 id. 그 메일을 만나면 멈춘다(새 메일만 받을 때).
+    async list(max = 500, folder = 'ALL', { keep = null, stopAt = null } = {}) {
       const out = [];
-      for (let offset = 0; offset < max; offset += 100) {
-        const j = await getJson(`/v2/mails?offset=${offset}&limit=100&folderId=${folder}&includeVIPLabel=true`);
-        out.push(...(j.mails || []));
-        if (out.length >= (j.total || 0) || !(j.mails || []).length) break;
+      const pages = keep ? Math.min(60, Math.ceil(max / 100) * 6) : Math.ceil(max / 100);
+      for (let p = 0; p < pages; p++) {
+        const j = await getJson(`/v2/mails?offset=${p * 100}&limit=100&folderId=${folder}&includeVIPLabel=true`);
+        const got = j.mails || [];
+        const stop = stopAt ? got.findIndex((m) => stopAt.has(m.id)) : -1;
+        const page = stop >= 0 ? got.slice(0, stop) : got;
+        out.push(...(keep ? page.filter(keep) : page));
+        if (stop >= 0 || out.length >= max || (p + 1) * 100 >= (j.total || 0) || !got.length) break;
       }
-      return out;
+      return out.slice(0, max);
     },
 
-    // 가장 최근 메일의 id. 새 메일이 왔는지 가볍게 확인할 때 쓴다.
-    async newest() {
-      const j = await getJson('/v2/mails?offset=0&limit=1&folderId=ALL&includeVIPLabel=true');
-      return j.mails && j.mails[0] ? j.mails[0].id : null;
+    // 가장 최근 메일의 id. 새 메일이 왔는지 가볍게 확인할 때 쓴다. keep이 있으면 고른 메일 가운데 가장 최근 것을 본다.
+    async newest(keep = null) {
+      const j = await getJson('/v2/mails?offset=0&limit=30&folderId=ALL&includeVIPLabel=true');
+      const m = (j.mails || []).find((x) => !keep || keep(x));
+      return m ? m.id : null;
     },
 
     // 본문 조회. 읽음 표시는 바뀌지 않는다.

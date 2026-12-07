@@ -117,6 +117,11 @@
       '주문하신 상품의 배송이 완료되었습니다. 상품을 받으신 날부터 7일 이내에 교환·반품을 신청할 수 있습니다.'));
     m.push(mail('BILL', 'KT', 'kt-bill@kt.com', '[KT] 지난달 통신요금 청구서 안내', ago(33, 8, 30),
       '고객님의 요금 안내입니다. 청구 금액 52,100원 자동이체 계좌에서 출금됩니다.', { read: true }));
+    // 처리할 요청: 서비스가 보낸 알림이지만 받는 사람이 눌러서 처리해야 한다.
+    m.push(mail('INBOX', '이수진 (Google 캘린더)', 'calendar-notification@google.com', '새로운 시간 제안: 사무실 이전 회의 @ ' + kor(3) + ' 오후 3시', ago(0, 11, 30),
+      `이수진님이 "참석 미정"으로 답하고 새로운 시간을 제안했습니다: ${kor(3)} 오후 3시~4시. 원래 일정은 ${kor(2)} 오후 2시입니다.`));
+    m.push(mail('INBOX', '김민지 (Google Drive)', 'drive-shares-dm-noreply@google.com', '공유 요청: "2026 가족 여행 사진"', ago(1, 22, 10),
+      '김민지(minji.kim@gmail.com)님이 다음 폴더에 대한 액세스 권한을 요청했습니다: 2026 가족 여행 사진. 공유 설정 관리'));
     return m.sort((a, b) => (a.recvTime < b.recvTime ? 1 : -1));
   };
 

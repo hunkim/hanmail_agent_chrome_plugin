@@ -12,15 +12,19 @@
   const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
   const dday = (date, now) => Math.round((startOfDay(date) - startOfDay(now)) / DAY);
 
+  // 메일 머리에 넣는 보이지 않는 채움 문자(미리보기 문구를 숨기는 데 쓴다)를 지운다. AI에는 본문 앞부분만 보내므로 이런 문자가 자리를 차지하면 안 된다.
+  const INVISIBLE_RE = /[­͏؜ᅟᅠ᠎​-‏⁠-⁤⠀ㅤ﻿ﾠ]/g;
+  const tidyText = (t) => String(t || '').replace(INVISIBLE_RE, '').replace(/\s+/g, ' ').trim();
+
   function htmlToText(html) {
     if (!html) return '';
     if (typeof DOMParser !== 'undefined') {
       const doc = new DOMParser().parseFromString(html, 'text/html');
       doc.querySelectorAll('style,script,head,title').forEach((n) => n.remove());
       doc.querySelectorAll('br,td,th,tr,p,div,li').forEach((n) => n.append(' '));
-      return (doc.body ? doc.body.textContent : '').replace(/\s+/g, ' ').trim();
+      return tidyText(doc.body ? doc.body.textContent : '');
     }
-    return html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+    return tidyText(html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' '));
   }
 
   function rootDomain(addr) {
@@ -34,6 +38,9 @@
   const AUTO_DOMAIN_RE = /@(.*\.)?(github\.com|gitlab\.com|atlassian\.net|atlassian\.com|slack\.com|linkedin\.com|facebookmail\.com|google\.com|youtube\.com|notion\.so|medium\.com|substack\.com|mailchimp\.com|sendgrid\.net|amazonses\.com)$|@(e|eg|em|email|mail|mailer|news|mkt|marketing|info|notify|reply)\./i;
   const AUTO_SUBJECT_RE = /^\s*((re|fwd?)\s*:\s*)*\[[\w.-]+\/[\w.-]+\]|\(PR #\d+\)|\(Issue #\d+\)|^\s*\[(github|jira|gitlab|slack)\]/i;
   const BULK_TEXT_RE = /unsubscribe|opt[ -]?out|manage (your )?(email )?preferences|view (this email )?in (your )?browser|수신\s*거부|수신을 원(하지|치)|구독\s*(취소|해지)|메일\s*수신\s*동의|발신\s*전용|본 메일은 발신전용/i;
+  // 개발 도구가 보내는 저장소 알림(GitHub·GitLab의 이슈·PR·빌드 알림). 하루에 수백 통씩 오기도 해서 살펴볼 메일 수에 세지 않고 분석에서도 뺀다.
+  const REPO_RE = /^\s*((re|fwd?)\s*:\s*)*\[[\w.-]+\/[\w.-]+\]|\((PR|Issue|MR) #\d+\)/i;
+  const isNoise = (m) => /(^|\.)(github|gitlab)\.com$/i.test(String((m.from && m.from.addr) || '').split('@')[1] || '') && REPO_RE.test(m.subject || '');
   const isAutomated = (m) => {
     const addr = (m.from && m.from.addr) || '', name = (m.from && m.from.name) || '';
     return AUTO_ADDR_RE.test(addr) || AUTO_DOMAIN_RE.test(addr) || /\[bot\]|\bbot$/i.test(name) || AUTO_SUBJECT_RE.test(m.subject || '') || BULK_TEXT_RE.test(String(m.text || ''));
@@ -51,7 +58,9 @@
   }
   const SHIP_RE = /배송|발송|출고|shipped|on its way|out for delivery/i;
   const DELIVERED_RE = /배송\s*완료|배달\s*완료|배송이\s*완료|배송을\s*완료|도착\s*완료|has been delivered|was delivered|\bdelivered\b/i;
-  const OTP_RE = /인증\s*번호|인증\s*코드|보안\s*코드|확인\s*코드|일회용|verification code|security code|one[- ]time|\bOTP\b|passcode|login code/i;
+  const OTP_RE = /인증\s*번호|인증\s*코드|보안\s*코드|확인\s*코드|로그인\s*코드|일회용|verification code|security code|sign[- ]?in code|log[- ]?in code|code to sign in|your code is|one[- ]time|\bOTP\b|passcode/i;
+  // 받는 사람이 직접 처리해야 하는 요청 알림: 캘린더 새 시간 제안, 문서·폴더 공유 요청, 문서에서 할당된 작업, 전자서명 요청.
+  const TODO_RE = /proposed new time|새로운 시간을 제안|새 시간을 제안|share request|requesting access|requested access|request to edit|공유 요청|액세스 권한을 요청|액세스를 요청|편집 권한을 요청|assigned you an action item|작업 항목을 할당|작업을 할당|please docusign|review and sign|서명 요청|서명을 요청/i;
   // 방금(10분 안에) 온 인증번호 메일에서 코드를 꺼낸다.
   function otp(mails, now = new Date()) {
     for (const m of mails.slice(0, 15)) {
@@ -152,6 +161,9 @@
     { type: 'booking', label: '예약 일정', re: /예약\s*(확인|확정|완료)|예매\s*(완료|내역|확인)|e-?티켓|탑승권|체크인\s*안내|일정\s*안내/i },
   ];
   const SECURE_RE = /보안\s*메일|암호화된|생년월일\s*6자리|secure mail/i;
+  // 마감 안내(apply) 메일은 회신을 부탁할 때만 답장 필요로 본다. 학교·기관의 신청 안내는 답장할 일이 아니다.
+  const ASK_RE = /회신|답장|답변|알려\s*주|reply|respond|let (me|us) know/i;
+  const BOOKING_RE = /예약|예매|e-?티켓|탑승권|체크인|booking|reservation|itinerary|e-?ticket|boarding pass|check-?in/i;
 
   // ---------- 결제·배송 ----------
   const PAY_RE = /주문|결제|구매|영수증|receipt|order|invoice|payment|승인\s*내역/i;
@@ -162,7 +174,8 @@
   // manage 주소는 각 서비스의 공식 구독·계정 관리 화면이다.
   const BRANDS = [
     { re: /netflix/, name: '넷플릭스', manage: 'https://www.netflix.com/cancelplan', sub: true },
-    { re: /youtube|google/, name: 'Google · YouTube', manage: 'https://www.youtube.com/paid_memberships', sub: false },
+    { re: /youtube/, name: 'YouTube', manage: 'https://www.youtube.com/paid_memberships', sub: false },
+    { re: /google/, name: 'Google', manage: 'https://myaccount.google.com/payments-and-subscriptions', sub: false },
     { re: /apple/, name: 'Apple', manage: 'https://apps.apple.com/account/subscriptions', sub: false },
     { re: /spotify/, name: 'Spotify', manage: 'https://www.spotify.com/account/overview/', sub: true },
     { re: /disneyplus|disney/, name: '디즈니+', manage: 'https://www.disneyplus.com/account', sub: true },
@@ -180,6 +193,23 @@
     { re: /gabia/, name: '가비아', manage: 'https://www.gabia.com', sub: false },
   ];
   const SUB_RE = /구독|멤버십|정기\s*결제|membership|subscription|프리미엄|premium|와우\s*회원|월\s*이용권/i;
+  // 영수증에 한 달이나 1년 단위 청구 기간이 적혀 있으면 정기 결제로 본다. 예: Oct 31–Nov 30, 2026 / 2026.11.01 ~ 2026.11.30
+  const MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+  function billingPeriod(text) {
+    const t = String(text || '');
+    let m = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:,\s*(20\d{2}))?\s*[–—~-]\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(20\d{2})/i.exec(t);
+    let a = null, b = null;
+    if (m) {
+      b = new Date(+m[6], MON[m[4].toLowerCase()], +m[5]);
+      a = new Date(m[3] ? +m[3] : +m[6], MON[m[1].toLowerCase()], +m[2]);
+      if (a > b) a.setFullYear(a.getFullYear() - 1);
+    } else if ((m = /(20\d{2})[.\/-]\s?(\d{1,2})[.\/-]\s?(\d{1,2})\.?\s*[~–—-]\s*(20\d{2})[.\/-]\s?(\d{1,2})[.\/-]\s?(\d{1,2})/.exec(t))) {
+      a = new Date(+m[1], +m[2] - 1, +m[3]); b = new Date(+m[4], +m[5] - 1, +m[6]);
+    }
+    if (!a) return false;
+    const days = Math.round((b - a) / DAY);
+    return (days >= 27 && days <= 31) || (days >= 360 && days <= 366);
+  }
   const SIGNUP_RE = /가입[^.]{0,6}(환영|완료|축하)|환영합니다|welcome|회원\s*가입|이메일\s*인증|계정\s*(생성|확인)/i;
 
   // ---------- 광고 묶기 ----------
@@ -237,7 +267,10 @@
   const LABELS = Object.fromEntries(RULES.map((r) => [r.type, r.label]));
   const MONEY_TYPES = ['bill', 'renew', 'price', 'trial', 'loan'];
   const parseIso = (v) => { const [y, mo, d] = v.split('-').map(Number); return new Date(y, mo - 1, d); };
-  const tidyName = (v) => String(v || '').replace(/\(주\)|주식회사|㈜/g, '').trim();
+  // 회사 이름 꼬리(주식회사, Inc. 등)와 "Receipts" 같은 발신용 꼬리를 떼고 보여 준다.
+  const tidyName = (v) => String(v || '').replace(/\(주\)|주식회사|㈜/g, '').replace(/,?\s*\b(Inc|LLC|Ltd|Corp|Co)\b\.?/gi, '').replace(/\s+(Receipts?|Billing|Payments?)$/i, '').trim();
+  // "곽동현 (via Google Drive)", "Cindy (Google Docs)"처럼 서비스가 붙인 꼬리를 떼고 사람 이름만 남긴다.
+  const personName = (v) => String(v || '').replace(/\s*\((via\s+)?(Google|구글)[^()]*\)\s*$/i, '').trim();
 
   // llm: 메일 id → AI 분류 결과. 있으면 규칙보다 우선하고, 없으면 규칙만으로 판단한다.
   function analyze(mails, now = new Date(), llm = null, rates = null, sent = []) {
@@ -256,15 +289,30 @@
     const deliveredAt = {}; // 보낸 곳 → 배송 완료 메일이 온 시각
     const billHist = {};    // 보낸 곳 → 지난 청구 금액들
     const replies = [];
+    const todos = [];
+    const keepIds = new Set(); // 분석에 쓰인 중요한 메일. 살펴볼 범위 밖으로 밀려나도 기억해 둔다.
     const svc = new Map();
     let aiCount = 0;
+
+    // 내 주소: 3곳 넘는 곳에서 메일을 받은 주소와 보낸메일함의 보낸 주소, 그리고 이 주소들과 아이디(@ 앞)가 같은 주소.
+    // 받는 사람이 다른 사람이고 나는 참조로만 받은 메일은 답장할 메일로 보지 않는다.
+    const one = (t) => (Array.isArray(t) ? t[0] : t) || {};
+    const lower = (v) => String(v || '').toLowerCase();
+    const fromDomains = {};
+    for (const m of live) { const a = lower(one(m.to).addr); if (a) (fromDomains[a] = fromDomains[a] || new Set()).add(rootDomain(m.from.addr)); }
+    const mine = new Set(Object.keys(fromDomains).filter((a) => fromDomains[a].size >= 3));
+    for (const m of sent) if (m.from && m.from.addr) mine.add(lower(m.from.addr));
+    const myIds = new Set([...mine].map((a) => a.split('@')[0]));
+    const toMe = (m) => { const a = lower(one(m.to).addr); return !a || !mine.size || mine.has(a) || myIds.has(a.split('@')[0]); };
+    // 보낸메일함에 그 사람에게 그 뒤로 보낸 메일이 있으면 이미 답장한 것으로 본다.
+    const answered = (m, recv) => { const a = lower(m.from.addr); return !!a && sent.some((x) => lower(one(x.to).addr) === a && parseTime(x.sendTime || x.recvTime) > recv); };
 
     const touch = (m) => {
       const domain = rootDomain(m.from.addr) || (m.from.name || '알 수 없음');
       if (!svc.has(domain)) {
         const brand = BRANDS.find((b) => b.re.test(domain));
         svc.set(domain, {
-          domain, name: brand ? brand.name : (m.from.name || domain), manage: brand ? brand.manage : null,
+          domain, name: brand ? brand.name : (tidyName(m.from.name) || domain), manage: brand ? brand.manage : null,
           knownSub: !!(brand && brand.sub), count: 0, adCount: 0, last: new Date(0), kinds: new Set(), monthly: null, sampleId: m.id, sampleFolder: m.folderId,
         });
       }
@@ -289,6 +337,11 @@
       const rule = RULES.find((r) => r.re.test(m.subject || '')) || RULES.find((r) => r.re.test(text.slice(0, 600)));
       let type = rule ? rule.type : null;
       if (ai && !secure) type = LABELS[ai.cat] ? ai.cat : null;
+      // 결제 금액이 함께 적힌 예약(항공권·숙박)은 가계부에 넣고, 앞으로 이용할 날이 있으면 예약 일정으로도 보여 준다.
+      if (ai && !secure && ai.cat === 'purchase' && BOOKING_RE.test(text)) {
+        const use = ai.due ? parseIso(ai.due) : pickDate(text, recv);
+        if (use && dday(use, now) >= 0) type = 'booking';
+      }
       if (type) {
         let date = null, amount = null, fx = '';
         if (!secure) {
@@ -302,11 +355,12 @@
         if (type === 'bill') {
           // 본문을 읽지 않은 예전 청구서는 저장해 둔 AI 금액(원화)을 쓴다.
           const past = amount || (ai && ai.amount && (!ai.cur || ai.cur === 'KRW') && m.text == null ? ai.amount : null);
-          if (past) (billHist[s.name] = billHist[s.name] || []).push({ recv, amount: past });
+          if (past) { (billHist[s.name] = billHist[s.name] || []).push({ recv, amount: past }); if (now - recv < 70 * DAY) keepIds.add(m.id); }
         }
         // 세미나·웨비나 같은 행사 홍보와 한 달 넘게 남은 신청 안내는 챙길 마감으로 보지 않는다.
         const promo = type === 'apply' && (EVENT_RE.test(m.subject || '') || (d != null && d > 30));
         if (!promo && ((date && d >= -7) || (!date && fresh))) {
+          keepIds.add(m.id);
           deadlines.push({
             id: m.id, folderId: m.folderId, type, label: LABELS[type], sender: s.name, subject: m.subject,
             date, dday: d, amount, fx, secure, recv, sum: ai && !secure ? ai.sum : '', ai: !!ai,
@@ -315,7 +369,8 @@
         if (type === 'bill' || type === 'loan') s.kinds.add('bill');
         if (type === 'renew' || type === 'price' || type === 'trial') {
           s.kinds.add('sub');
-          if (amount) s.monthly = amount;
+          if (amount) { s.monthly = amount; s.monthlyFx = !!fx; }
+          keepIds.add(m.id);
         }
       }
 
@@ -329,9 +384,10 @@
           const viaPg = PG_RE.test(m.from.name || '') || PG_RE.test(m.from.addr || '');
           const mm = /([가-힣A-Za-z0-9]+)\s*(?:\(주\))?\s*에서\s*결제/.exec(m.subject || '');
           const merchant = viaPg ? tidyName((ai && ai.merchant) || (mm && mm[1]) || s.name) : s.name;
+          if (now - recv < 62 * DAY) keepIds.add(m.id);
           purchases.push({ id: m.id, folderId: m.folderId, merchant, amount, fx: (mo && mo.fx) || '', time: recv, viaPg, subject: m.subject, sum: ai ? ai.sum : '' });
           s.kinds.add('pay');
-          if ((ai ? ai.sub : SUB_RE.test(text.slice(0, 400))) || s.knownSub) { s.kinds.add('sub'); s.monthly = amount; }
+          if ((ai ? ai.sub : SUB_RE.test(text.slice(0, 400))) || s.knownSub || billingPeriod(text)) { s.kinds.add('sub'); s.monthly = amount; s.monthlyFx = !!(mo && mo.fx); keepIds.add(m.id); }
         }
       }
       if (!secure && (isPay || (ai ? ai.cat === 'delivery' : (SHIP_RE.test(m.subject || '') || DELIVERED_RE.test(m.subject || ''))))) {
@@ -341,14 +397,23 @@
           if (!deliveredAt[s.name] || recv > deliveredAt[s.name]) deliveredAt[s.name] = recv;
           // 받은 날부터 7일까지 반품(청약철회)할 수 있다. 판매처에 따라 다를 수 있다.
           const until = new Date(recv.getFullYear(), recv.getMonth(), recv.getDate() + 7);
-          if (dday(until, now) >= 0) deadlines.push({ id: m.id, folderId: m.folderId, type: 'return', label: '반품 기한', sender: s.name, subject: m.subject, date: until, dday: dday(until, now), amount: null, fx: '', secure: false, recv, sum: '받은 날부터 7일까지 반품할 수 있어요(판매처마다 다를 수 있어요)', ai: false });
+          if (dday(until, now) >= 0) {
+            keepIds.add(m.id);
+            deadlines.push({ id: m.id, folderId: m.folderId, type: 'return', label: '반품 기한', sender: s.name, subject: m.subject, date: until, dday: dday(until, now), amount: null, fx: '', secure: false, recv, sum: '받은 날부터 7일까지 반품할 수 있어요(판매처마다 다를 수 있어요)', ai: false });
+          }
         } else if (arrive ? (dday(arrive, now) >= 0 && dday(arrive, now) <= 10) : (shipMail && now - recv < 5 * DAY)) {
+          keepIds.add(m.id);
           deliveries.push({ id: m.id, folderId: m.folderId, merchant: s.name, date: arrive, dday: arrive ? dday(arrive, now) : null, subject: m.subject, recv });
         }
       }
 
-      // 답장 필요는 사람이 직접 보낸 최근 2주 메일만 인정한다. AI가 답장 필요라고 해도 자동 발송 메일은 뺀다.
-      if (ai && ai.reply && !['ad', 'newsletter', 'security', 'account', 'purchase', 'delivery'].includes(ai.cat) && !isAd(m) && !isAutomated(m) && dday(recv, now) >= -14) replies.push({ id: m.id, folderId: m.folderId, sender: m.from.name || s.name, subject: m.subject, sum: ai.sum, recv });
+      // 답장 필요는 사람이 나에게 직접 보낸 최근 2주 메일만 인정한다. AI가 답장 필요라고 해도 자동 발송 메일, 참조로만 받은 메일, 이미 답장한 메일은 뺀다.
+      const isReply = ai && ai.reply && !['ad', 'newsletter', 'security', 'account', 'purchase', 'delivery'].includes(ai.cat) && (ai.cat !== 'apply' || ASK_RE.test(text)) && !isAd(m) && !isAutomated(m) && dday(recv, now) >= -14 && toMe(m) && !answered(m, recv);
+      // 처리할 요청은 캘린더·문서 서비스가 보낸 알림이어도 최근 일주일 것은 챙긴다.
+      const isTodo = !isReply && !secure && dday(recv, now) >= -7 && TODO_RE.test((m.subject || '') + ' ' + String(m.text || '').slice(0, 300));
+      if (isReply || isTodo) keepIds.add(m.id);
+      if (isReply) replies.push({ id: m.id, folderId: m.folderId, sender: personName(m.from.name) || s.name, subject: m.subject, sum: ai.sum, recv });
+      else if (isTodo) todos.push({ id: m.id, folderId: m.folderId, sender: personName(m.from.name) || s.name, subject: m.subject, sum: (ai && ai.sum) || '', recv });
       if (ai && ai.sub && !secure) s.kinds.add('sub');
       if (SIGNUP_RE.test(m.subject || '')) s.kinds.add('account');
       if (!s.kinds.size) s.kinds.add('account');
@@ -379,7 +444,6 @@
 
     // 회신 대기: 이틀 넘게 지난 보낸 메일 가운데, 받는 사람이 그 뒤로 메일을 보내오지 않은 것.
     const baseSubject = (v) => String(v || '').replace(/^(\s*(re|fw|fwd|답장|전달|회신)\s*[:：]\s*)+/i, '').trim();
-    const one = (t) => (Array.isArray(t) ? t[0] : t) || {};
     const waiting = [];
     const seenWait = new Set();
     for (const m of sent.slice().sort((a, b) => parseTime(b.sendTime || b.recvTime) - parseTime(a.sendTime || a.recvTime))) {
@@ -414,9 +478,11 @@
       deliveries: deliveries.filter((x) => !(deliveredAt[x.merchant] && deliveredAt[x.merchant] > (x.recv || 0))).sort((a, b) => (a.date || a.recv) - (b.date || b.recv)).slice(0, 8),
       waiting: waiting.slice(0, 5),
       replies: replies.sort((a, b) => b.recv - a.recv).slice(0, 7),
+      todos: todos.sort((a, b) => b.recv - a.recv).slice(0, 5),
+      keepIds,
       ai: { count: aiCount, soft: softIds.size },
     };
   }
 
-  HMA.engine = { analyze, otp, wonAmount, money, needsBody, htmlToText, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
+  HMA.engine = { analyze, otp, wonAmount, money, needsBody, isNoise, htmlToText, tidyText, billingPeriod, tidyName, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
 })();

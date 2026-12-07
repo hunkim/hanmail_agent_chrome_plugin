@@ -10,8 +10,8 @@
     if (!hasExt) return (HMA.assetBase || '../') + p;
     try { return chrome.runtime.getURL(p); } catch (e) { return ''; }
   };
-  const isLive = location.hostname === 'mail.daum.net';
-  const STORE = 'hma.v2', CACHE = 'hma.mails', READING = 'hma.reading', BODIES = 'hma.bodies.v1';
+  const isLive = location.hostname === 'mail.daum.net' || HMA.live === true; // HMA.live: 가짜 API로 실제 편지함처럼 시험할 때(test/live-sim.html)
+  const STORE = 'hma.v2', CACHE = 'hma.mails', READING = 'hma.reading', BODIES = 'hma.bodies.v1', KEEP = 'hma.keep.v1';
   const read = (s, k) => { try { return JSON.parse(s.getItem(k) || 'null'); } catch (e) { return null; } };
   const saved = read(localStorage, STORE) || {};
 
@@ -99,33 +99,54 @@
   let fxRates = null;
   const pickAds = () => new Set(st.data.ads.campaigns.filter((c) => !c.soft).map((c) => c.key));
 
-  async function fetchMails(force) {
+  const notNoise = (m) => !HMA.engine.isNoise(m); // GitHub·GitLab 저장소 알림은 세지 않고 뺀다
+  let lastFull = 0;
+  // quick: 자동 새로고침. 지난번 목록 뒤로 새로 온 메일만 받는다. 지운 메일을 반영하도록 30분마다 한 번은 전부 다시 받는다.
+  async function fetchMails(force, quick) {
     if (st.mode === 'sample') { const all = HMA.buildSample(); sentCache = all.filter((m) => m.folderId === 'SENT'); return all; }
     const c = !force && read(sessionStorage, CACHE);
     if (c && c.count === st.prefs.count && Date.now() - c.t < 15 * 60000) { sentCache = c.sent || []; return c.mails; }
-    const mails = await HMA.api.list(st.prefs.count);
+    const prev = quick && Date.now() - lastFull < 30 * 60000 ? mailsCache.filter((m) => !m.kept) : [];
+    const got = await HMA.api.list(st.prefs.count, 'ALL', { keep: notNoise, stopAt: prev.length ? new Set(prev.map((m) => m.id)) : null });
+    const seen = new Set(got.map((m) => m.id));
+    const mails = got.concat(prev.filter((m) => !seen.has(m.id))).slice(0, st.prefs.count);
+    if (!prev.length) lastFull = Date.now();
     try { sentCache = await HMA.api.list(100, 'SENT'); } catch (e) { sentCache = []; }
     // 읽어 둔 본문은 브라우저에 남겨 두고, 새로 온 메일만 읽는다.
     const ids = HMA.engine.needsBody(mails, new Date());
     const saved = (await HMA.llm.store.get(BODIES)) || {};
     const todo = ids.filter((id) => !saved[id]);
     const bodies = todo.length ? await HMA.api.bodies(todo, (a, b) => { st.progress = `새 메일 ${b}통 가운데 ${a}통을 읽었어요`; paintView(); }) : {};
-    const keep = {};
+    const texts = {};
     for (const id of ids) {
-      const t = saved[id] || (bodies[id] ? HMA.engine.htmlToText(bodies[id]).slice(0, 2000) : '');
-      if (t) keep[id] = t;
+      // 예전에 저장한 본문에도 보이지 않는 채움 문자가 들어 있을 수 있어 한 번 더 지운다.
+      const t = saved[id] ? HMA.engine.tidyText(saved[id]) : (bodies[id] ? HMA.engine.htmlToText(bodies[id]).slice(0, 2000) : '');
+      if (t) texts[id] = t;
     }
-    for (const m of mails) if (ids.includes(m.id)) m.text = keep[m.id] || '';
-    if (todo.length || Object.keys(saved).length !== Object.keys(keep).length) await HMA.llm.store.set(BODIES, keep);
+    const want = new Set(ids);
+    for (const m of mails) if (want.has(m.id)) m.text = texts[m.id] || '';
+    if (todo.length || Object.keys(saved).length !== Object.keys(texts).length) await HMA.llm.store.set(BODIES, texts);
+    // 살펴볼 범위 밖으로 밀려난 중요한 메일(마감·결제·구독·답장)은 기억해 둔 것을 함께 쓴다.
+    const kept = (await HMA.llm.store.get(KEEP)) || {};
+    const have = new Set(mails.map((m) => m.id));
+    for (const k of Object.values(kept)) if (!have.has(k.id)) mails.push({ ...k, kept: true });
+    mails.sort((a, b) => (a.recvTime < b.recvTime ? 1 : -1));
     try { sessionStorage.setItem(CACHE, JSON.stringify({ t: Date.now(), count: st.prefs.count, mails, sent: sentCache })); } catch (e) {}
     return mails;
+  }
+  // 분석에 쓰인 메일을 최근 것부터 300통까지 기억해 둔다(본문 앞 2,000자 포함). 분석할 때마다 다시 고르므로 기한이 지나거나 오래된 메일은 저절로 빠진다.
+  function saveKept(mails, ids) {
+    const kept = {};
+    let n = 0;
+    for (const m of mails) if (ids.has(m.id) && n++ < 300) kept[m.id] = { id: m.id, folderId: m.folderId, subject: m.subject, recvTime: m.recvTime, from: m.from, to: m.to, text: m.text };
+    Promise.resolve(HMA.llm.store.set(KEEP, kept)).catch(() => {});
   }
 
   // quiet: 자동 새로고침. 쓰고 있던 입력창과 말풍선은 건드리지 않고 목록만 다시 그린다.
   async function load(force, quiet) {
     st.loading = true; st.error = null; st.progress = '편지함을 살펴보는 중이에요'; quiet ? paintView() : paint();
     try {
-      const mails = await fetchMails(force);
+      const mails = await fetchMails(force, quiet);
       mailsCache = mails;
       llmCache = null; st.aiNote = '';
       st.aiOn = !!(st.cfg.enabled && st.cfg.key);
@@ -140,6 +161,7 @@
       }
       fxRates = await HMA.llm.rates();
       st.data = HMA.engine.analyze(mails, new Date(), llmCache, fxRates, sentCache);
+      if (st.mode === 'live') saveKept(mails, st.data.keepIds);
       checkOtp();
       st.adSel = pickAds();
       st.loadedAt = Date.now();
@@ -162,7 +184,7 @@
     if (st.mail || st.pop || st.tab === 'settings' || st.tab === 'compose') return;
     let fresh = false;
     if (st.mode === 'live') {
-      try { const id = await HMA.api.newest(); fresh = !!id && !!mailsCache[0] && id !== mailsCache[0].id; } catch (e) { return; }
+      try { const id = await HMA.api.newest(notNoise); fresh = !!id && !!mailsCache[0] && id !== mailsCache[0].id; } catch (e) { return; }
     }
     if (fresh || Date.now() - (st.loadedAt || 0) > 5 * 60000) load(true, true);
     else if (++idleTicks % 3 === 0) paintView(); // '몇 분 전' 표시는 1분에 한 번만 고친다
@@ -333,7 +355,7 @@
     toast('수신거부 링크를 찾는 중이에요');
     try {
       const doc = new DOMParser().parseFromString(await HMA.api.body(c.latestId), 'text/html');
-      const RE = /수신\s*거부|수신거부|unsubscribe|opt[\s-]?out|수신을 원(하지|치)/i;
+      const RE = /수신\s*거부|수신을 원(하지|치)|수신\s*해지|구독\s*(취소|해지)|unsubscribe|opt[\s-]?out|d[ée]sabonner|d[ée]sinscri|abmelden|darse de baja|配信停止|退订|取消订阅|取消訂閱/i;
       const link = [...doc.querySelectorAll('a[href]')].find((a) => /^https?:/i.test(a.getAttribute('href')) && (RE.test(a.textContent || '') || RE.test((a.querySelector('img') || {}).alt || '') || /unsub|optout|opt-out|reject|refuse|deny|수신거부/i.test(a.getAttribute('href'))));
       if (!link) return toast('이 광고에서 수신거부 링크를 찾지 못했어요. 메일을 열어 확인해 주세요.');
       window.open(link.getAttribute('href'), '_blank', 'noopener,noreferrer');
@@ -440,7 +462,14 @@
     else if (a === 'reply') draftReply(ds.id);
     else if (a === 'mail-back') { st.mail = null; paintView(); const sc = shadow.querySelector('[data-scroll]'); if (sc) sc.scrollTop = st.listScroll || 0; }
     else if (a === 'mail-orig') { if (st.mail) openOrig(st.mail.id, st.mail.folder); }
-    else if (a === 'done') { st.done.add(ds.id); persist(); st.pop = null; st.reading = null; sessionStorage.removeItem(READING); paint(); toast('챙긴 것으로 표시했어요'); }
+    else if (a === 'done') {
+      st.done.add(ds.id); persist(); st.pop = null; st.reading = null; sessionStorage.removeItem(READING);
+      const fromMail = st.mail && st.mail.id === ds.id;
+      if (fromMail) st.mail = null; // 메일 보기에서 눌렀으면 목록으로 돌아간다
+      paint();
+      if (fromMail) { const sc = shadow.querySelector('[data-scroll]'); if (sc) sc.scrollTop = st.listScroll || 0; }
+      toast('챙긴 것으로 표시했어요');
+    }
     else if (a === 'due-filter') { st.dueFilter = ds.f; paintView(); }
     else if (a === 'sub-open') { st.subOpen = st.subOpen === ds.k ? null : ds.k; paintView(); }
     else if (a === 'csv') exportCsv();
@@ -484,7 +513,7 @@
       if (!window.confirm('분석 결과와 API 키를 지울까요? 메일은 지워지지 않아요.')) return;
       st.cfg = { enabled: true, key: '' }; st.done = new Set();
       sessionStorage.removeItem(CACHE); sessionStorage.removeItem(READING);
-      Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set(HMA.llm.CACHE_KEY, {}), HMA.llm.store.set(BODIES, {})]).then(() => { persist(); load(true); toast('지웠어요'); });
+      Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set(HMA.llm.CACHE_KEY, {}), HMA.llm.store.set(BODIES, {}), HMA.llm.store.set(KEEP, {})]).then(() => { persist(); load(true); toast('지웠어요'); });
     }
   }
 
