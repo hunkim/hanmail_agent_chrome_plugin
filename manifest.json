@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "한메일 Agent 분류함 (프로토타입)",
-  "version": "0.3.15",
+  "version": "0.3.16",
   "description": "다음 메일 왼쪽 메뉴에 Agent 분류함을 더합니다. 오늘 챙길 메일, 마감·납부, 구독관리, 가계부, 광고 모음을 메일함처럼 보여 주고, 시킨 메일을 보내기 직전까지 써 둡니다.",
   "permissions": [
     "storage"
