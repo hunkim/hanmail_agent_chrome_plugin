@@ -11,10 +11,10 @@
 
   HMA.api = {
     // 전체메일 목록. 스팸함과 휴지통은 포함되지 않는다.
-    async list(max = 500) {
+    async list(max = 500, folder = 'ALL') {
       const out = [];
       for (let offset = 0; offset < max; offset += 100) {
-        const j = await getJson(`/v2/mails?offset=${offset}&limit=100&folderId=ALL&includeVIPLabel=true`);
+        const j = await getJson(`/v2/mails?offset=${offset}&limit=100&folderId=${folder}&includeVIPLabel=true`);
         out.push(...(j.mails || []));
         if (out.length >= (j.total || 0) || !(j.mails || []).length) break;
       }

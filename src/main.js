@@ -94,15 +94,17 @@
 
   // ---------- 메일 불러오기와 분석 ----------
   let mailsCache = [];
+  let sentCache = []; // 보낸메일함. 회신 대기를 찾을 때 쓴다.
   let llmCache = null;
   let fxRates = null;
   const pickAds = () => new Set(st.data.ads.campaigns.filter((c) => !c.soft).map((c) => c.key));
 
   async function fetchMails(force) {
-    if (st.mode === 'sample') return HMA.buildSample();
+    if (st.mode === 'sample') { const all = HMA.buildSample(); sentCache = all.filter((m) => m.folderId === 'SENT'); return all; }
     const c = !force && read(sessionStorage, CACHE);
-    if (c && c.count === st.prefs.count && Date.now() - c.t < 15 * 60000) return c.mails;
+    if (c && c.count === st.prefs.count && Date.now() - c.t < 15 * 60000) { sentCache = c.sent || []; return c.mails; }
     const mails = await HMA.api.list(st.prefs.count);
+    try { sentCache = await HMA.api.list(100, 'SENT'); } catch (e) { sentCache = []; }
     // 읽어 둔 본문은 브라우저에 남겨 두고, 새로 온 메일만 읽는다.
     const ids = HMA.engine.needsBody(mails, new Date());
     const saved = (await HMA.llm.store.get(BODIES)) || {};
@@ -115,7 +117,7 @@
     }
     for (const m of mails) if (ids.includes(m.id)) m.text = keep[m.id] || '';
     if (todo.length || Object.keys(saved).length !== Object.keys(keep).length) await HMA.llm.store.set(BODIES, keep);
-    try { sessionStorage.setItem(CACHE, JSON.stringify({ t: Date.now(), count: st.prefs.count, mails })); } catch (e) {}
+    try { sessionStorage.setItem(CACHE, JSON.stringify({ t: Date.now(), count: st.prefs.count, mails, sent: sentCache })); } catch (e) {}
     return mails;
   }
 
@@ -137,7 +139,8 @@
         llmCache = HMA.sampleLlm(mails);
       }
       fxRates = await HMA.llm.rates();
-      st.data = HMA.engine.analyze(mails, new Date(), llmCache, fxRates);
+      st.data = HMA.engine.analyze(mails, new Date(), llmCache, fxRates, sentCache);
+      checkOtp();
       st.adSel = pickAds();
       st.loadedAt = Date.now();
     } catch (e) {
@@ -146,7 +149,14 @@
     st.loading = false;
     if (quiet) { paintMenu(); paintView(); } else paint();
   }
-  // 1분마다 새 메일이 왔는지 보고, 왔거나 5분이 지났으면 조용히 새로 고친다. 메일을 읽거나 무언가 쓰는 중에는 하지 않는다.
+  // 방금 온 인증번호 메일이 있으면 둥둥이 옆에 코드를 띄운다. 한 번 닫은 코드는 다시 띄우지 않는다.
+  const otpSeen = new Set();
+  function checkOtp() {
+    const o = HMA.engine.otp(mailsCache, new Date());
+    st.otp = o && !otpSeen.has(o.id) ? o : null;
+    paintFloat();
+  }
+  // 20초마다 새 메일이 왔는지 보고, 왔거나 5분이 지났으면 조용히 새로 고친다. 메일을 읽거나 무언가 쓰는 중에는 하지 않는다.
   const autoRefresh = async () => {
     if (!alive() || st.loading || st.error || !st.data || document.hidden) return;
     if (st.mail || st.pop || st.tab === 'settings' || st.tab === 'compose') return;
@@ -155,12 +165,14 @@
       try { const id = await HMA.api.newest(); fresh = !!id && !!mailsCache[0] && id !== mailsCache[0].id; } catch (e) { return; }
     }
     if (fresh || Date.now() - (st.loadedAt || 0) > 5 * 60000) load(true, true);
-    else paintView();
+    else if (++idleTicks % 3 === 0) paintView(); // '몇 분 전' 표시는 1분에 한 번만 고친다
+    if (st.otp && Date.now() - st.otp.time > 10 * 60000) { st.otp = null; paintFloat(); }
   };
-  setInterval(autoRefresh, 60000);
+  let idleTicks = 0;
+  setInterval(autoRefresh, 20000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) autoRefresh(); }); // 탭으로 돌아오면 바로 확인
   function reanalyze() {
-    st.data = HMA.engine.analyze(mailsCache, new Date(), llmCache, fxRates);
+    st.data = HMA.engine.analyze(mailsCache, new Date(), llmCache, fxRates, sentCache);
     st.adSel = pickAds();
   }
 
@@ -280,6 +292,55 @@
     } catch (e) { st.draft = { title: '답장 초안', error: '답장을 쓰지 못했어요. ' + (e.message || '') }; paintFloat(); }
   }
 
+  // 답이 없는 보낸 메일에 이어 보낼 확인 메일을 써서 메일쓰기 창에 넣는다.
+  async function draftNudge(id) {
+    const w = st.data && st.data.waiting.find((x) => x.id === id);
+    const src = sentCache.find((m) => m.id === id);
+    if (!w || !src) return;
+    const title = '확인 메일';
+    st.pop = 'ask'; st.draft = { title, loading: '확인 메일을 쓰는 중이에요' }; paintFloat();
+    const when = `${w.sent.getMonth() + 1}월 ${w.sent.getDate()}일`;
+    let body = `안녕하세요.\n\n${when}에 보내 드린 메일("${w.subject || ''}") 관련해 확인차 다시 연락드립니다. 편하실 때 회신 부탁드립니다.\n\n감사합니다.`;
+    try {
+      if (st.aiOn) body = await HMA.llm.nudge({ ...src, to: w.to, text: await textOf(src) }, w.days, { key: st.cfg.key });
+    } catch (e) { /* AI가 실패하면 기본 문구를 쓴다 */ }
+    showDraft({ id, folderId: 'SENT', from: { name: w.to.name, addr: w.to.addr } }, title, /^re\s*:/i.test(w.subject || '') ? w.subject : 'RE: ' + (w.subject || ''), [{ label: '확인', body }], '');
+  }
+
+  // 마감·예약 날짜를 캘린더 파일(.ics)로 내려받는다. 어느 캘린더 앱에서나 열 수 있다.
+  function exportIcs(id) {
+    const x = st.data && st.data.deadlines.find((d) => d.id === id);
+    if (!x || !x.date) return toast('날짜를 찾지 못해 일정으로 만들 수 없어요');
+    const p2 = (n) => String(n).padStart(2, '0');
+    const ymd = (d) => `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}`;
+    const next = new Date(x.date.getFullYear(), x.date.getMonth(), x.date.getDate() + 1);
+    const esc = (s) => String(s || '').replace(/[\\;,]/g, (c) => '\\' + c).replace(/\r?\n/g, '\\n');
+    const title = `[${x.label || '마감'}] ${x.sender}${x.amount ? ' ' + HMA.ui.won(x.amount) : ''}`;
+    const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hanmail Agent//KO', 'BEGIN:VEVENT', `UID:${x.id}@hanmail-agent`, `DTSTAMP:${ymd(new Date())}T000000Z`, `DTSTART;VALUE=DATE:${ymd(x.date)}`, `DTEND;VALUE=DATE:${ymd(next)}`, `SUMMARY:${esc(title)}`, `DESCRIPTION:${esc((x.sum ? x.sum + '\n' : '') + '메일 제목: ' + (x.subject || ''))}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(title), 'TRIGGER:-PT15H', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
+    a.download = '일정.ics';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast('일정 파일을 내려받았어요. 열면 캘린더에 추가돼요.');
+  }
+
+  // 광고 묶음의 가장 최근 메일에서 수신거부 링크를 찾아 새 탭으로 연다. 누르는 것은 사용자가 한다.
+  async function openUnsub(key) {
+    const c = st.data && st.data.ads.campaigns.find((x) => x.key === key);
+    if (!c) return;
+    if (st.mode === 'sample') return toast('샘플 화면이라 수신거부 페이지를 열지 않아요');
+    toast('수신거부 링크를 찾는 중이에요');
+    try {
+      const doc = new DOMParser().parseFromString(await HMA.api.body(c.latestId), 'text/html');
+      const RE = /수신\s*거부|수신거부|unsubscribe|opt[\s-]?out|수신을 원(하지|치)/i;
+      const link = [...doc.querySelectorAll('a[href]')].find((a) => /^https?:/i.test(a.getAttribute('href')) && (RE.test(a.textContent || '') || RE.test((a.querySelector('img') || {}).alt || '') || /unsub|optout|opt-out|reject|refuse|deny|수신거부/i.test(a.getAttribute('href'))));
+      if (!link) return toast('이 광고에서 수신거부 링크를 찾지 못했어요. 메일을 열어 확인해 주세요.');
+      window.open(link.getAttribute('href'), '_blank', 'noopener,noreferrer');
+      toast('수신거부 페이지를 새 탭으로 열었어요');
+    } catch (e) { toast('수신거부 링크를 찾지 못했어요'); }
+  }
+
   // 편지함 요약. 질문에 답할 때 근거로 쓴다.
   function facts() {
     const d = st.data;
@@ -383,6 +444,11 @@
     else if (a === 'due-filter') { st.dueFilter = ds.f; paintView(); }
     else if (a === 'sub-open') { st.subOpen = st.subOpen === ds.k ? null : ds.k; paintView(); }
     else if (a === 'csv') exportCsv();
+    else if (a === 'nudge') draftNudge(ds.id);
+    else if (a === 'ics') exportIcs(ds.id);
+    else if (a === 'ad-unsub') { ev.preventDefault(); openUnsub(ds.key); }
+    else if (a === 'otp-copy') { const o = st.otp; if (o) { otpSeen.add(o.id); navigator.clipboard.writeText(o.code).then(() => toast('인증번호를 복사했어요'), () => toast('복사하지 못했어요. 번호는 ' + o.code)); st.otp = null; paintFloat(); } }
+    else if (a === 'otp-close') { if (st.otp) otpSeen.add(st.otp.id); st.otp = null; paintFloat(); }
     else if (a === 'ad-toggle') { st.adSel.has(ds.key) ? st.adSel.delete(ds.key) : st.adSel.add(ds.key); paintView(); }
     else if (a === 'ad-all') { const all = st.data.ads.campaigns; st.adSel = st.adSel.size === all.length ? new Set() : new Set(all.map((c) => c.key)); paintView(); }
     else if (a === 'ad-clean') cleanAds();

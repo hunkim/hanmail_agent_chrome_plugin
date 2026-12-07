@@ -11,7 +11,7 @@
   let seq = 0;
   const mail = (folderId, name, addr, subject, recvTime, text, extra = {}) => ({
     id: 'S' + String(++seq).padStart(4, '0'), folderId, labelIds: extra.read ? [] : ['UNREAD'], size: extra.size || 18000 + seq * 310,
-    subject, recvTime, from: { name, addr }, text, sample: true,
+    subject, recvTime, from: { name, addr }, text, sample: true, ...(extra.to ? { to: extra.to, sendTime: recvTime } : {}),
   });
 
   HMA.buildSample = function () {
@@ -108,6 +108,15 @@
     }
     m.push(mail('SHOPPING', '오늘의책상', 'help@todaydesk.example', '[오늘의책상] 주문이 완료되었습니다 (주문번호 TD-10482)', ago(1, 14, 12),
       '주문해 주셔서 감사합니다. 주문번호 TD-10482 주문 상품 원목 모니터 받침대 1개 결제 금액 89,000원 카드 결제. 교환과 환불 문의는 이 메일로 회신해 주세요.', { read: true }));
+    // 회신 대기, 배송, 반품 기한, 요금 변동을 보여 주는 메일
+    m.push(mail('SENT', '홍길동', 'gildong@daum.net', '견적서 검토 부탁드립니다', ago(4, 11, 20),
+      '이 과장님, 지난주 말씀드린 사무실 이전 견적서를 첨부합니다. 총액과 일정이 괜찮은지 확인 부탁드립니다.', { read: true, to: { name: '이수진', addr: 'sujin.lee@partner.example' } }));
+    m.push(mail('SHOPPING', '오늘의책상', 'help@todaydesk.example', '[오늘의책상] 상품이 발송되었습니다 (주문번호 TD-10482)', ago(0, 9, 5),
+      `주문하신 원목 모니터 받침대가 발송되었습니다. CJ대한통운 운송장 5501-2233-8890 도착 예정 ${on(1)}`));
+    m.push(mail('SHOPPING', '무신사', 'noreply@musinsa.example', '[무신사] 배송이 완료되었습니다', ago(2, 16, 40),
+      '주문하신 상품의 배송이 완료되었습니다. 상품을 받으신 날부터 7일 이내에 교환·반품을 신청할 수 있습니다.'));
+    m.push(mail('BILL', 'KT', 'kt-bill@kt.com', '[KT] 지난달 통신요금 청구서 안내', ago(33, 8, 30),
+      '고객님의 요금 안내입니다. 청구 금액 52,100원 자동이체 계좌에서 출금됩니다.', { read: true }));
     return m.sort((a, b) => (a.recvTime < b.recvTime ? 1 : -1));
   };
 

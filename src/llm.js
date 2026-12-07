@@ -155,6 +155,16 @@
       return options;
     },
 
+    // 답이 없는 보낸 메일에 이어 보낼 짧은 확인 메일을 쓴다.
+    async nudge(mail, days, { key } = {}) {
+      const j = await askJson(`사용자가 ${days}일 전에 아래 메일을 보냈는데 아직 답을 받지 못했다. 같은 사람에게 이어서 보낼 짧고 정중한 확인 메일을 쓴다. 재촉하는 느낌이 나지 않게, 무엇에 대한 답을 기다리는지 원문 내용으로 구체적으로 짚는다.
+형식: {"body":"본문"}
+보낸 메일: ${JSON.stringify({ to: (mail.to && mail.to.name) || '', subject: String(mail.subject || '').slice(0, 150), body: String(mail.text || '').slice(0, 1500) })}`, key);
+      const body = paragraphs(j.body);
+      if (!body) throw new Error('메일 초안을 만들지 못했어요');
+      return body;
+    },
+
     // 연 메일을 서너 줄로 요약한다. 본문에 인용된 앞선 메일까지 대화 전체를 본다.
     async summary(mail, { key } = {}) {
       const j = await askJson(`아래 메일을 받는 사람이 열어 보기 전에 읽을 요약을 쓴다. 본문에 인용된 앞선 메일이 있으면 대화 전체의 흐름을 요약한다.

@@ -49,6 +49,24 @@
     if (FOREIGN_RE.test(text)) return null;
     return new RegExp('(^|[^\\d,.])' + num + '(?!\\d|[.,]\\d)').test(text) ? n : null;
   }
+  const SHIP_RE = /배송|발송|출고|shipped|on its way|out for delivery/i;
+  const DELIVERED_RE = /배송\s*완료|배달\s*완료|배송이\s*완료|배송을\s*완료|도착\s*완료|has been delivered|was delivered|\bdelivered\b/i;
+  const OTP_RE = /인증\s*번호|인증\s*코드|보안\s*코드|확인\s*코드|일회용|verification code|security code|one[- ]time|\bOTP\b|passcode|login code/i;
+  // 방금(10분 안에) 온 인증번호 메일에서 코드를 꺼낸다.
+  function otp(mails, now = new Date()) {
+    for (const m of mails.slice(0, 15)) {
+      const recv = parseTime(m.recvTime);
+      if (now - recv > 10 * 60000 || now - recv < -60000) continue;
+      const text = (m.subject || '') + ' ' + (m.text || '');
+      const k = OTP_RE.exec(text);
+      if (!k) continue;
+      const near = text.slice(Math.max(0, k.index - 40), k.index + 200);
+      const codes = (near.match(/(?<![\d.,-])\d{4,8}(?!\d|[.,-]\d|년|원)/g) || []).filter((c) => !/^20\d{2}$/.test(c));
+      const code = codes.find((c) => c.length === 6) || codes[0];
+      if (code) return { id: m.id, code, sender: m.from.name || m.from.addr || '', time: recv };
+    }
+    return null;
+  }
   const EVENT_RE = /webinar|seminar|conference|workshop|meetup|summit|register now|event alert|웨비나|세미나|컨퍼런스|콘퍼런스|워크숍|워크샵|밋업|강연|포럼|설명회/i;
   // AI가 준 금액을 원화로 바꾼다. 외화는 본문에 그 숫자가 있을 때만 오늘 환율로 환산한다.
   function money(ai, text, rates) {
@@ -193,7 +211,7 @@
       const senders = new Set(c.mails.map((m) => m.from.addr || m.from.name));
       const latest = c.mails.reduce((a, b) => (parseTime(a.recvTime) > parseTime(b.recvTime) ? a : b));
       return {
-        key: 'c' + i + '_' + latest.id,
+        key: 'c' + i + '_' + latest.id, latestId: latest.id,
         title: cleanSubject(latest.subject),
         count: c.mails.length,
         senders: senders.size,
@@ -222,7 +240,7 @@
   const tidyName = (v) => String(v || '').replace(/\(주\)|주식회사|㈜/g, '').trim();
 
   // llm: 메일 id → AI 분류 결과. 있으면 규칙보다 우선하고, 없으면 규칙만으로 판단한다.
-  function analyze(mails, now = new Date(), llm = null, rates = null) {
+  function analyze(mails, now = new Date(), llm = null, rates = null, sent = []) {
     const L = (m) => (llm && llm[m.id]) || null;
     const fullText = (m) => (m.subject || '') + ' ' + (m.text || '');
     const live = mails.filter((m) => !['SPAM', 'TRASH', 'SENT', 'DRAFT', 'MINE'].includes(m.folderId));
@@ -235,6 +253,8 @@
     const deadlines = [];
     const purchases = [];
     const deliveries = [];
+    const deliveredAt = {}; // 보낸 곳 → 배송 완료 메일이 온 시각
+    const billHist = {};    // 보낸 곳 → 지난 청구 금액들
     const replies = [];
     const svc = new Map();
     let aiCount = 0;
@@ -279,6 +299,11 @@
         }
         const d = date ? dday(date, now) : null;
         const fresh = now - recv < 45 * DAY;
+        if (type === 'bill') {
+          // 본문을 읽지 않은 예전 청구서는 저장해 둔 AI 금액(원화)을 쓴다.
+          const past = amount || (ai && ai.amount && (!ai.cur || ai.cur === 'KRW') && m.text == null ? ai.amount : null);
+          if (past) (billHist[s.name] = billHist[s.name] || []).push({ recv, amount: past });
+        }
         // 세미나·웨비나 같은 행사 홍보와 한 달 넘게 남은 신청 안내는 챙길 마감으로 보지 않는다.
         const promo = type === 'apply' && (EVENT_RE.test(m.subject || '') || (d != null && d > 30));
         if (!promo && ((date && d >= -7) || (!date && fresh))) {
@@ -309,10 +334,16 @@
           if ((ai ? ai.sub : SUB_RE.test(text.slice(0, 400))) || s.knownSub) { s.kinds.add('sub'); s.monthly = amount; }
         }
       }
-      if (!secure && (isPay || (ai && ai.cat === 'delivery'))) {
+      if (!secure && (isPay || (ai ? ai.cat === 'delivery' : (SHIP_RE.test(m.subject || '') || DELIVERED_RE.test(m.subject || ''))))) {
         const arrive = ai ? (ai.arrive ? parseIso(ai.arrive) : null) : (/도착\s*(보장|예정)|배송\s*예정/.test(text) ? pickDate(text, recv) : null);
-        if (arrive && dday(arrive, now) >= 0 && dday(arrive, now) <= 10) {
-          deliveries.push({ id: m.id, folderId: m.folderId, merchant: s.name, date: arrive, dday: dday(arrive, now), subject: m.subject });
+        const shipMail = ai ? ai.cat === 'delivery' : SHIP_RE.test(m.subject || '');
+        if (DELIVERED_RE.test(m.subject || '')) {
+          if (!deliveredAt[s.name] || recv > deliveredAt[s.name]) deliveredAt[s.name] = recv;
+          // 받은 날부터 7일까지 반품(청약철회)할 수 있다. 판매처에 따라 다를 수 있다.
+          const until = new Date(recv.getFullYear(), recv.getMonth(), recv.getDate() + 7);
+          if (dday(until, now) >= 0) deadlines.push({ id: m.id, folderId: m.folderId, type: 'return', label: '반품 기한', sender: s.name, subject: m.subject, date: until, dday: dday(until, now), amount: null, fx: '', secure: false, recv, sum: '받은 날부터 7일까지 반품할 수 있어요(판매처마다 다를 수 있어요)', ai: false });
+        } else if (arrive ? (dday(arrive, now) >= 0 && dday(arrive, now) <= 10) : (shipMail && now - recv < 5 * DAY)) {
+          deliveries.push({ id: m.id, folderId: m.folderId, merchant: s.name, date: arrive, dday: arrive ? dday(arrive, now) : null, subject: m.subject, recv });
         }
       }
 
@@ -339,6 +370,30 @@
     const monthItems = merged.filter((p) => p.time >= monthStart).sort((a, b) => b.time - a.time);
     const recentItems = merged.filter((p) => now - p.time < 31 * DAY).sort((a, b) => b.time - a.time);
 
+    // 청구 금액이 지난번보다 15% 넘게(3,000원 이상) 올랐으면 표시한다.
+    for (const d of deadlines) {
+      if (d.type !== 'bill' || !d.amount) continue;
+      const prev = (billHist[d.sender] || []).filter((h) => d.recv - h.recv > 20 * DAY).sort((a, b) => b.recv - a.recv)[0];
+      if (prev && d.amount - prev.amount >= 3000 && d.amount >= prev.amount * 1.15) d.delta = d.amount - prev.amount;
+    }
+
+    // 회신 대기: 이틀 넘게 지난 보낸 메일 가운데, 받는 사람이 그 뒤로 메일을 보내오지 않은 것.
+    const baseSubject = (v) => String(v || '').replace(/^(\s*(re|fw|fwd|답장|전달|회신)\s*[:：]\s*)+/i, '').trim();
+    const one = (t) => (Array.isArray(t) ? t[0] : t) || {};
+    const waiting = [];
+    const seenWait = new Set();
+    for (const m of sent.slice().sort((a, b) => parseTime(b.sendTime || b.recvTime) - parseTime(a.sendTime || a.recvTime))) {
+      const to = one(m.to), at = parseTime(m.sendTime || m.recvTime);
+      const addr = String(to.addr || '').toLowerCase();
+      const age = (now - at) / DAY;
+      if (!addr || age < 2 || age > 21 || isAutomated({ from: to, subject: '' }) || addr === String((m.from || {}).addr || '').toLowerCase()) continue;
+      const key = addr + '|' + baseSubject(m.subject);
+      if (seenWait.has(key)) continue;
+      seenWait.add(key);
+      if (live.some((x) => String(x.from.addr || '').toLowerCase() === addr && parseTime(x.recvTime) > at)) continue;
+      waiting.push({ id: m.id, folderId: 'SENT', to: { name: to.name || '', addr: to.addr }, subject: m.subject, sent: at, days: Math.floor(age) });
+    }
+
     deadlines.sort((a, b) => (a.date ? a.date.getTime() : Infinity) - (b.date ? b.date.getTime() : Infinity) || b.recv - a.recv);
 
     const services = [...svc.values()].map((s) => {
@@ -356,11 +411,12 @@
       subs: services.filter((s) => s.kind === 'sub'),
       subMonthly: services.filter((s) => s.kind === 'sub' && s.monthly).reduce((a, s) => a + s.monthly, 0),
       purchases: recentItems, monthTotal: monthItems.reduce((a, p) => a + p.amount, 0), monthCount: monthItems.length,
-      deliveries: deliveries.sort((a, b) => a.date - b.date),
+      deliveries: deliveries.filter((x) => !(deliveredAt[x.merchant] && deliveredAt[x.merchant] > (x.recv || 0))).sort((a, b) => (a.date || a.recv) - (b.date || b.recv)).slice(0, 8),
+      waiting: waiting.slice(0, 5),
       replies: replies.sort((a, b) => b.recv - a.recv).slice(0, 7),
       ai: { count: aiCount, soft: softIds.size },
     };
   }
 
-  HMA.engine = { analyze, wonAmount, money, needsBody, htmlToText, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
+  HMA.engine = { analyze, otp, wonAmount, money, needsBody, htmlToText, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
 })();

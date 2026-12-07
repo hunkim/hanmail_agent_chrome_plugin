@@ -38,8 +38,9 @@
     const live = d.deadlines.filter((x) => !st.done.has(x.id));
     const urgent = live.filter((x) => x.dday != null && x.dday >= 0 && x.dday <= 2);
     const replies = d.replies.filter((x) => !st.done.has(x.id));
+    const waiting = (d.waiting || []).filter((x) => !st.done.has(x.id));
     const sum = (max) => live.filter((x) => x.dday != null && x.dday >= 0 && x.dday <= max && x.amount).reduce((a, x) => a + x.amount, 0);
-    return { live, urgent, replies, week: sum(7), month: sum(30), counts: { today: urgent.length + replies.length, due: live.length, subs: d.subs.length, ledger: 0, ads: d.ads.total } };
+    return { live, urgent, replies, waiting, week: sum(7), month: sum(30), counts: { today: urgent.length + replies.length + waiting.length, due: live.length, subs: d.subs.length, ledger: 0, ads: d.ads.total } };
   }
 
   // ---------- 왼쪽 메뉴에 끼워 넣는 Agent 분류함 ----------
@@ -157,7 +158,7 @@ a{color:#1e6fd9;text-decoration:none}
   };
   function dueRow(x) {
     const [t, c] = ddayTag(x);
-    const sum = x.secure ? '보안메일이라 열어서 확인해야 해요' : (x.sum || [x.label, day(x.date)].filter(Boolean).join(' · '));
+    const sum = (x.secure ? '보안메일이라 열어서 확인해야 해요' : (x.sum || [x.label, day(x.date)].filter(Boolean).join(' · '))) + (x.delta ? ` · 지난번보다 ${won(x.delta)} 올랐어요` : '');
     return `<button type="button" class="row go un" data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}">${mailIcon}<span class="fr">${esc(x.sender)}</span><span class="sj"><span class="tag ${c}">${t}</span><b>${esc(x.subject)}</b><em> — ${esc(sum)}</em></span><span class="amt"${x.fx ? ` title="${esc(x.fx)}을 오늘 환율로 환산"` : ''}>${x.fx ? '약 ' : ''}${won(x.amount)}</span><span class="dt">${stamp(x.recv)}</span></button>`;
   }
   const notice = (tag, html) => `<div class="row pad"><span class="sj" style="color:#111"><span class="tag b">${tag}</span>${html}</span></div>`;
@@ -171,6 +172,15 @@ a{color:#1e6fd9;text-decoration:none}
     if (m.replies.length) {
       h += sec('답장이 필요해 보여요') + m.replies.map((x) =>
         `<button type="button" class="row go un" data-act="reply" data-id="${esc(x.id)}">${mailIcon}<span class="fr">${esc(x.sender)}</span><span class="sj"><span class="tag b">답장</span><b>${esc(x.subject)}</b><em> — ${esc(x.sum || '')}</em></span><span class="amt">답장 쓰기 ›</span><span class="dt">${stamp(x.recv)}</span></button>`).join('');
+    }
+    if (m.waiting.length) {
+      h += sec('답을 기다리고 있어요') + m.waiting.map((x) =>
+        `<button type="button" class="row go" data-act="nudge" data-id="${esc(x.id)}">${mailIcon}<span class="fr">${esc(x.to.name || x.to.addr)}</span><span class="sj"><span class="tag">${x.days}일째</span><b>${esc(x.subject)}</b><em> — 보낸 뒤로 답이 없어요</em></span><span class="amt">확인 메일 쓰기 ›</span><span class="dt">${stamp(x.sent)}</span></button>`).join('');
+    }
+    const ship = st.data.deliveries || [];
+    if (ship.length) {
+      h += sec('오는 중인 택배') + ship.map((x) =>
+        `<button type="button" class="row go" data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}">${mailIcon}<span class="fr">${esc(x.merchant)}</span><span class="sj"><span class="tag${x.dday != null && x.dday <= 1 ? ' b' : ''}">${x.dday == null ? '배송 중' : x.dday === 0 ? '오늘 도착' : x.dday === 1 ? '내일 도착' : day(x.date) + ' 도착'}</span>${esc(x.subject)}</span><span class="dt">${stamp(x.recv || x.date)}</span></button>`).join('');
     }
     if (!m.counts.today) h += note('오늘 챙길 메일이 없어요. 새 메일이 오면 다시 살펴볼게요.');
     if (!st.aiOn) h += note(st.cfg && st.cfg.enabled ? '설정에 Upstage API 키를 넣으면 답장이 필요한 메일도 여기에 모아 드려요.' : 'AI 분류를 켜면 답장이 필요한 메일도 여기에 모아 드려요.');
@@ -237,9 +247,9 @@ a{color:#1e6fd9;text-decoration:none}
     if (!d.ads.total) return h + note('쌓인 광고가 없어요.');
     h += d.ads.campaigns.map((c) => {
       const meta = c.soft ? ' — AI 판단, 확실하지 않아요' : c.senders > 1 ? ' — 이름만 바꿔 반복' : '';
-      return `<label class="row go"><span class="ic"><input type="checkbox" data-act="ad-toggle" data-key="${esc(c.key)}" ${st.adSel.has(c.key) ? 'checked' : ''} style="width:14px;height:14px;margin:0;accent-color:#1e84ff"></span><span class="fr">${c.senders > 1 ? `발신자 ${c.senders}곳` : esc(c.senderNames[0] || '')}</span><span class="sj"><span class="tag">${c.count}통</span>${esc(c.title)}<em>${meta}</em></span><span class="dt">${stamp(c.latest)}</span></label>`;
+      return `<label class="row go"><span class="ic"><input type="checkbox" data-act="ad-toggle" data-key="${esc(c.key)}" ${st.adSel.has(c.key) ? 'checked' : ''} style="width:14px;height:14px;margin:0;accent-color:#1e84ff"></span><span class="fr">${c.senders > 1 ? `발신자 ${c.senders}곳` : esc(c.senderNames[0] || '')}</span><span class="sj"><span class="tag">${c.count}통</span>${esc(c.title)}<em>${meta}</em></span><span class="amt"><a href="#" data-act="ad-unsub" data-key="${esc(c.key)}">수신거부</a></span><span class="dt">${stamp(c.latest)}</span></label>`;
     }).join('');
-    return h + note('같은 내용의 광고를 한 줄로 묶었어요. AI만 광고로 본 묶음은 선택하지 않고 남겨 둬요. 결제·금융 메일은 광고로 묶지 않아요.');
+    return h + note('같은 내용의 광고를 한 줄로 묶었어요. "수신거부"를 누르면 그 광고의 수신거부 페이지를 새 탭으로 열어요. AI만 광고로 본 묶음은 선택하지 않고 남겨 둬요. 결제·금융 메일은 광고로 묶지 않아요.');
   }
   function adsBar(st) {
     const n = st.data.ads.campaigns.filter((c) => st.adSel.has(c.key)).reduce((a, c) => a + c.count, 0);
@@ -285,7 +295,7 @@ a{color:#1e6fd9;text-decoration:none}
     const x = st.mail;
     const doc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:"><base target="_blank"><style>body{margin:0;padding:4px 2px;font:14px/1.6 AppleSDGothicNeo-Regular,'Malgun Gothic',sans-serif;color:#111;word-break:break-word}img{max-width:100%;height:auto}table{max-width:100%}</style>${x.html || ''}`;
     const body = x.error ? note(esc(x.error)) : x.html == null ? note('메일을 불러오는 중이에요') : `<iframe class="mailbody" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="메일 본문" srcdoc="${esc(doc)}"></iframe>`;
-    return `<div class="tbar"><button type="button" class="tb" data-act="mail-back">‹ 목록</button><button type="button" class="tb" data-act="reply" data-id="${esc(x.id)}">답장 쓰기</button><button type="button" class="tb" data-act="mail-orig" style="margin-left:auto">다음 메일에서 열기</button></div>
+    return `<div class="tbar"><button type="button" class="tb" data-act="mail-back">‹ 목록</button><button type="button" class="tb" data-act="reply" data-id="${esc(x.id)}">답장 쓰기</button>${st.data && st.data.deadlines.some((d) => d.id === x.id && d.date) ? `<button type="button" class="tb" data-act="ics" data-id="${esc(x.id)}">일정 추가</button>` : ''}<button type="button" class="tb" data-act="mail-orig" style="margin-left:auto">다음 메일에서 열기</button></div>
 <div class="mailhead"><h1>${esc(x.subject || '(제목 없음)')}</h1><div><b>${esc(x.name || x.addr || '')}</b>${x.name && x.addr ? ` &lt;${esc(x.addr)}&gt;` : ''}<span>${x.time ? stamp(x.time) : ''}</span></div></div>${mailSum(x)}${body}`;
   }
   function view(st) {
@@ -349,7 +359,7 @@ ${EXAMPLES.map((e) => `<button type="button" class="ex" data-act="ask-ex" data-t
     const line = x.secure ? '보안메일이라 열어서 확인해야 해요.' : (x.sum || [x.label, day(x.date), won(x.amount)].filter(Boolean).join(' · '));
     return `<div style="margin-top:8px"><span class="tag ${c}">${t}</span><span class="tag">${esc(x.label || '')}</span></div><div style="font-size:15px;font-weight:700;margin-top:8px">${esc(line)}</div>
 <div style="font-size:13px;color:#757575;margin-top:4px">${esc(x.sender)} · ${esc(x.subject)}</div>
-<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">${x.manage ? `<a class="pri" href="${esc(x.manage)}" target="_blank" rel="noopener noreferrer">구독 관리 페이지 열기</a>` : ''}<button type="button" class="chip" data-act="done" data-id="${esc(x.id)}">챙겼어요</button><button type="button" class="chip" data-act="tab" data-tab="due">마감·납부로 돌아가기</button></div>`;
+<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">${x.manage ? `<a class="pri" href="${esc(x.manage)}" target="_blank" rel="noopener noreferrer">구독 관리 페이지 열기</a>` : ''}${x.date ? `<button type="button" class="chip" data-act="ics" data-id="${esc(x.id)}">일정 추가</button>` : ''}<button type="button" class="chip" data-act="done" data-id="${esc(x.id)}">챙겼어요</button><button type="button" class="chip" data-act="tab" data-tab="due">마감·납부로 돌아가기</button></div>`;
   }
   function float(st) {
     let pop = '';
@@ -357,8 +367,9 @@ ${EXAMPLES.map((e) => `<button type="button" class="ex" data-act="ask-ex" data-t
     if (st.pop === 'ask') pop = `<div class="pop" role="dialog" aria-label="Agent에게 시키기">${head(st.draft ? esc(st.draft.title || 'Agent가 쓴 메일') : 'Agent에게 시키기')}${st.draft ? popDraft(st) : popAsk(st)}</div>`;
     else if (st.pop === 'reading' && st.reading) pop = `<div class="pop" role="dialog" aria-label="Agent 요약">${head('Agent 요약')}${popReading(st)}</div>`;
     const toast = st.toast ? `<div class="toast" role="status"><span>${esc(st.toast.text)}</span>${st.toast.undo ? '<button type="button" data-act="undo">되돌리기</button>' : ''}</div>` : '';
+    const otp = st.otp ? `<div class="toast" role="status" style="bottom:150px"><span>${esc(st.otp.sender)} 인증번호 <b style="font-size:16px;letter-spacing:1px">${esc(st.otp.code)}</b></span><button type="button" data-act="otp-copy">복사</button><button type="button" data-act="otp-close" aria-label="닫기">✕</button></div>` : '';
     const bub = st.pop ? '' : `<button type="button" class="bub" data-act="${st.prefs.seenIntro ? 'fab' : 'demo'}">${st.prefs.seenIntro ? 'Agent에게 시키기' : 'Agent 분류함이 생겼어요 · 데모 보기'}</button>`;
-    return `${pop}${toast}<div class="float">${bub}<button type="button" class="fab" data-act="fab" aria-label="Agent에게 시키기"><img src="${charSrc(st.prefs.ch)}" alt=""></button></div>`;
+    return `${pop}${otp}${toast}<div class="float">${bub}<button type="button" class="fab" data-act="fab" aria-label="Agent에게 시키기"><img src="${charSrc(st.prefs.ch)}" alt=""></button></div>`;
   }
 
   // ---------- 데모 카드 ----------
