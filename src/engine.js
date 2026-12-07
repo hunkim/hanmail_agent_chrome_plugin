@@ -406,11 +406,13 @@
         const mo = money(ai, text, rates);
         const amount = mo ? mo.amount : pickAmount(text);
         if (amount) {
-          const viaPg = PG_RE.test(m.from.name || '') || PG_RE.test(m.from.addr || '') || ISSUER_RE.test(m.from.name || '');
+          const pg = PG_RE.test(m.from.name || '') || PG_RE.test(m.from.addr || '');
+          const card = !pg && ISSUER_RE.test(m.from.name || '');
+          const viaPg = pg || card;
           const mm = /([가-힣A-Za-z0-9]+)\s*(?:\(주\))?\s*에서\s*결제/.exec(m.subject || '');
           const merchant = viaPg ? tidyName((ai && ai.merchant) || (mm && mm[1]) || s.name) : s.name;
           if (now - recv < 62 * DAY) keepIds.add(m.id);
-          purchases.push({ id: m.id, folderId: m.folderId, merchant, amount, fx: (mo && mo.fx) || '', time: recv, viaPg, subject: m.subject, sum: ai ? ai.sum : '' });
+          purchases.push({ id: m.id, folderId: m.folderId, merchant, amount, fx: (mo && mo.fx) || '', time: recv, viaPg, card, subject: m.subject, sum: ai ? ai.sum : '' });
           s.kinds.add('pay');
           if ((ai ? ai.sub : SUB_RE.test(text.slice(0, 400))) || s.knownSub || billingPeriod(text)) { s.kinds.add('sub'); s.monthly = amount; s.monthlyFx = !!(mo && mo.fx); keepIds.add(m.id); }
         }
@@ -433,7 +435,9 @@
       }
 
       // 답장 필요는 사람이 나에게 직접 보낸 최근 2주 메일만 인정한다. AI가 답장 필요라고 해도 자동 발송 메일, 참조로만 받은 메일, 이미 답장한 메일은 뺀다.
-      const isReply = ai && ai.reply && !['ad', 'newsletter', 'security', 'account', 'purchase', 'delivery'].includes(ai.cat) && (ai.cat !== 'apply' || ASK_RE.test(text)) && !isAd(m) && !isAutomated(m) && !CAL_NOTE_RE.test(m.subject || '') && !CAL_INVITE_RE.test(m.subject || '') && dday(recv, now) >= -14 && toMe(m) && !answered(m, recv);
+      // 캘린더 초대·새 시간 제안, 공유 요청처럼 다른 앱에서 처리할 요청은 AI가 답장할 메일로 봐도 처리할 요청에 넣는다.
+      const askSubj = TODO_RE.test(m.subject || '') || CAL_INVITE_RE.test(m.subject || '');
+      const isReply = ai && ai.reply && !['ad', 'newsletter', 'security', 'account', 'purchase', 'delivery'].includes(ai.cat) && (ai.cat !== 'apply' || ASK_RE.test(text)) && !isAd(m) && !isAutomated(m) && !CAL_NOTE_RE.test(m.subject || '') && !askSubj && !mine.has(lower(m.from.addr)) && dday(recv, now) >= -14 && toMe(m) && !answered(m, recv);
       // 처리할 요청은 캘린더·문서 서비스가 보낸 알림이어도 최근 일주일 것은 챙긴다. 캘린더 초대는 일정이 지나면 뺀다.
       const ev = CAL_INVITE_RE.test(m.subject || '') ? eventDate(m.subject) : null;
       const invite = CAL_INVITE_RE.test(m.subject || '') && (!ev || dday(ev, now) >= 0);
@@ -453,9 +457,13 @@
       // 금액이 같거나, 한쪽이 외화 환산값이고 5% 안쪽으로 가까우면 같은 결제로 본다(해외 결제 영수증과 간편결제 알림).
       const same = (q) => q.amount === p.amount || ((!!q.fx !== !!p.fx) && Math.abs(q.amount - p.amount) / Math.max(q.amount, p.amount) < 0.05);
       const dup = merged.find((q) => same(q) && Math.abs(q.time - p.time) < 2 * 3600000);
-      if (dup) { dup.dupes = (dup.dupes || 1) + 1;
-        if (dup.fx && !p.fx) { dup.amount = p.amount; dup.fx = ''; if (p.viaPg) { dup.viaPg = false; } } // 실제로 빠져나간 원화 금액을 쓴다
-        else if (!dup.fx && p.fx && dup.viaPg) { dup.merchant = p.merchant; dup.id = p.id; dup.folderId = p.folderId; dup.subject = p.subject; dup.viaPg = false; } if (dup.viaPg && !p.viaPg) { dup.merchant = p.merchant; dup.id = p.id; dup.folderId = p.folderId; } }
+      if (dup) {
+        dup.dupes = (dup.dupes || 1) + 1;
+        // 결제 대행사·카드사 알림보다 판매처가 보낸 메일의 이름과 제목이 알아보기 쉽다.
+        if (dup.viaPg && !p.viaPg) Object.assign(dup, { merchant: p.merchant, id: p.id, folderId: p.folderId, subject: p.subject, sum: p.sum, viaPg: false, card: false });
+        // 금액은 실제로 빠져나간 원화 금액을 쓴다.
+        if (dup.fx && !p.fx) { dup.amount = p.amount; dup.fx = ''; }
+      }
       else merged.push({ ...p });
     }
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);

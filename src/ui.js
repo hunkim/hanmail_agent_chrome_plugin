@@ -240,7 +240,7 @@ a{color:#1e6fd9;text-decoration:none}
     const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${esc(k)} ${won(v)}`).join(', ');
     const mo = now.getMonth() + 1;
     let h = notice('가계부', `${mo}월에 쓴 돈 <b>${won(d.monthTotal)}</b> · 결제 ${d.monthCount}건${top ? ' · ' + top : ''}`);
-    const row = (p) => `<button type="button" class="row go" data-act="open" data-id="${esc(p.id)}" data-folder="${esc(p.folderId)}">${mailIcon}<span class="fr">${esc(p.merchant)}</span><span class="sj"><span class="tag">${p.viaPg ? '대행결제' : '결제'}</span><b>${esc(p.subject)}</b>${p.dupes > 1 ? `<em> — 같은 결제를 알리는 메일 ${p.dupes}통을 합쳤어요</em>` : ''}${p.fx ? `<em> — ${esc(p.fx)}, 오늘 환율로 환산</em>` : ''}</span><span class="amt">${p.fx ? '약 ' : ''}${won(p.amount)}</span><span class="dt">${stamp(p.time)}</span></button>`;
+    const row = (p) => `<button type="button" class="row go" data-act="open" data-id="${esc(p.id)}" data-folder="${esc(p.folderId)}">${mailIcon}<span class="fr">${esc(p.merchant)}</span><span class="sj"><span class="tag">${p.card ? '카드 결제' : p.viaPg ? '대행결제' : '결제'}</span><b>${esc(p.subject)}</b>${p.dupes > 1 ? `<em> — 같은 결제를 알리는 메일 ${p.dupes}통을 합쳤어요</em>` : ''}${p.fx ? `<em> — ${esc(p.fx)}, 오늘 환율로 환산</em>` : ''}</span><span class="amt">${p.fx ? '약 ' : ''}${won(p.amount)}</span><span class="dt">${stamp(p.time)}</span></button>`;
     if (!d.purchases.length) return h + note('최근 한 달 동안 메일로 받은 영수증이 없어요.');
     if (cur.length) h += sec(`${mo}월`) + cur.map(row).join('') + `<div class="row pad" style="background:#fafafa;font-weight:700;color:#111"><span class="sj">${mo}월 합계</span><span class="amt">${won(d.monthTotal)}</span><span class="dt"></span></div>`;
     if (prev.length) h += sec('지난달 (최근 한 달 안)') + prev.map(row).join('');

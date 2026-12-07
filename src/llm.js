@@ -276,14 +276,14 @@ answer에는 메일 번호를 쓰지 않는다. 메일은 보낸 사람이나 �
     async saveConfig(cfg) { await store.set('hma.llm', { ...cfg, v: 2 }); },
 
     // mails: 본문 텍스트(text)가 채워진 메일. 이미 분류한 메일은 저장해 둔 결과를 쓴다.
-    async classify(mails, { key, now = new Date(), onProgress, useCache = true } = {}) {
+    async classify(mails, { key, now = new Date(), onProgress, useCache = true, size = 6 } = {}) {
       if (!pruned) { pruned = true; store.prune().catch(() => {}); }
       const cache = (useCache && (await store.get(CACHE_KEY))) || {};
       const result = {};
       const todo = [];
       for (const m of mails) { if (cache[m.id]) result[m.id] = cache[m.id]; else if (m.text != null) todo.push(m); }
       const batches = [];
-      for (let i = 0; i < todo.length; i += 6) batches.push(todo.slice(i, i + 6));
+      for (let i = 0; i < todo.length; i += size) batches.push(todo.slice(i, i + size));
       let done = 0, failed = 0, lastError = null;
       const queue = batches.slice();
       const worker = async () => {
