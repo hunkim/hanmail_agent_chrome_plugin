@@ -16,13 +16,31 @@
     async list(max = 500, folder = 'ALL', { keep = null, stopAt = null } = {}) {
       const out = [];
       const pages = keep ? Math.min(60, Math.ceil(max / 100) * 6) : Math.ceil(max / 100);
-      for (let p = 0; p < pages; p++) {
+      let p = 0;
+      for (; p < pages; p++) {
         const j = await getJson(`/v2/mails?offset=${p * 100}&limit=100&folderId=${folder}&includeVIPLabel=true`);
         const got = j.mails || [];
         const stop = stopAt ? got.findIndex((m) => stopAt.has(m.id)) : -1;
         const page = stop >= 0 ? got.slice(0, stop) : got;
         out.push(...(keep ? page.filter(keep) : page));
         if (stop >= 0 || out.length >= max || (p + 1) * 100 >= (j.total || 0) || !got.length) break;
+      }
+      const res = out.slice(0, max);
+      res.offset = Math.min(p, pages - 1) * 100; // 마지막으로 읽은 쪽의 위치. 더 오래된 메일은 여기서부터 훑는다.
+      return res;
+    },
+
+    // offset부터 더 오래된 메일 목록을 500통씩 훑으며 pick이 고른 메일만 모은다. 본문은 읽지 않는다.
+    // stop: 쪽의 마지막(가장 오래된) 메일을 보고 그만 훑을지 정한다. 최대 20쪽(1만 통).
+    async scan(offset, { pick, stop, max = 150, pages = 20 }) {
+      const out = [];
+      let off = offset;
+      for (let p = 0; p < pages && out.length < max; p++) {
+        const j = await getJson(`/v2/mails?offset=${off}&limit=500&folderId=ALL&includeVIPLabel=true`);
+        const got = j.mails || [];
+        out.push(...got.filter(pick));
+        off += got.length; // 서버가 500통보다 적게 주어도 빠뜨리지 않는다
+        if (!got.length || stop(got[got.length - 1]) || off >= (j.total || 0)) break;
       }
       return out.slice(0, max);
     },

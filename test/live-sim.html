@@ -21,6 +21,18 @@
     if (i % 31 < 25) add(ago, 'octo[bot]', 'notifications@github.com', `[upstage/solar] Fix tokenizer bug #${i} (PR #${i})`, 'PR');
     else add(ago, '소식지 ' + (i % 7), `news${i % 7}@letter${i % 7}.example`, `이번 주 소식 ${i}`, '<p>이번 주 소식입니다. 수신거부</p>');
   }
+  // 그 전 70일: 하루 GitHub 알림 48통, 보통 메일 12통. 살펴볼 범위(500통) 밖이라 결제·청구 메일만 목록에서 골라 읽어야 한다.
+  for (let i = 0; i < 70 * 60; i++) {
+    const ago = 10 * DAY + (i / 60) * DAY + 60000;
+    if (i % 5) add(ago, 'octo[bot]', 'notifications@github.com', `[upstage/solar] Old issue #${i} (Issue #${i})`, 'issue');
+    else add(ago, '소식지 ' + (i % 7), `news${i % 7}@letter${i % 7}.example`, `지난 소식 ${i}`, '<p>지난 소식입니다. 수신거부</p>');
+  }
+  add(20 * DAY, '넷플릭스', 'info@account.netflix.com', '[넷플릭스] 결제 완료 안내', '<p>스탠다드 멤버십 결제 금액 13,500원이 결제되었습니다.</p>');
+  add(12 * DAY, '쿠팡', 'noreply@coupang.com', '[쿠팡] 와우 멤버십 결제 완료', '<p>와우 멤버십 월 회비 7,890원 결제 완료</p>');
+  add(35 * DAY, 'KT', 'bill@kt.com', '[KT] 11월 통신요금 청구서', '<p>청구 금액 58,000원 납부 기한 ' + (() => { const d = new Date(Date.now() - 26 * DAY); return `${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())}`; })() + '</p>');
+  add(15 * DAY, '쿠팡', 'noreply@coupang.com', '[쿠팡] 와우 회원 특가 할인 이벤트', '<p>최대 70% 할인</p>');
+  add(18 * DAY, '쿠팡', 'noreply@coupang.com', '[쿠팡] 주문하신 상품이 배송 시작되었습니다', '<p>배송 시작</p>');
+  add(70 * DAY, '스포티파이', 'no-reply@spotify.com', 'Spotify 영수증', '<p>결제 금액 10,900원</p>');
   add(6 * DAY, 'KT', 'bill@kt.com', '[KT] 12월 통신요금 청구서', '<p>청구 금액 67,430원 납부 기한 ' + (() => { const d = new Date(Date.now() + 9 * DAY); return `${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())}`; })() + '</p>');
   add(5 * DAY, '쿠팡', 'noreply@coupang.com', '[쿠팡] 주문하신 내역을 확인해주세요', '<p>총 결제금액 69,120원</p>');
   add(5 * DAY + 3600000, 'GitHub', 'noreply@github.com', '[GitHub] Payment Receipt for upstage', '<p>We received payment for your GitHub plan. Total $4.00 USD</p>');

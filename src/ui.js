@@ -271,7 +271,7 @@ a{color:#1e6fd9;text-decoration:none}
 <div class="set">
 <div class="srow"><label for="s-show">Agent 분류함 사용</label><div class="ct"><input id="s-show" type="checkbox" data-act="set-show" ${p.show ? 'checked' : ''} ${ck}><small>왼쪽 메뉴에 Agent 분류함을 보여 줘요.</small></div></div>
 <div class="srow" style="min-height:96px"><div class="lb">둥둥이 캐릭터</div><div class="ct">${chars}<small>오른쪽 아래에 떠 있는 Agent 버튼이에요.</small></div></div>
-<div class="srow"><label for="s-count">살펴볼 메일</label><div class="ct"><select id="s-count" class="inp" data-act="set-count">${counts}</select><small>많이 살펴볼수록 처음 정리하는 데 시간이 더 걸려요. GitHub·GitLab 저장소 알림은 세지 않고 빼요.</small></div></div>
+<div class="srow"><label for="s-count">살펴볼 메일</label><div class="ct"><select id="s-count" class="inp" data-act="set-count">${counts}</select><small>많이 살펴볼수록 처음 정리하는 데 시간이 더 걸려요. GitHub·GitLab 저장소 알림은 세지 않고 빼요. 이보다 오래된 두 달 치 메일은 제목과 보낸 곳만 보고 결제·청구·구독 메일을 150통까지 더 읽어요.</small></div></div>
 <div class="srow"><label for="s-ai">AI 분류</label><div class="ct"><input id="s-ai" type="checkbox" data-act="set-ai" ${c.enabled ? 'checked' : ''} ${ck}><small>Solar Mini 4.5가 메일을 읽고 분류해요. 기본으로 켜져 있고, 아래에 API 키를 넣으면 동작해요.</small></div></div>
 <div class="srow"><label for="s-key">Upstage API 키</label><div class="ct"><input id="s-key" class="inp" type="password" data-field="key" value="${esc(c.key)}" placeholder="up_로 시작하는 키" autocomplete="off" style="width:300px"><small>이 브라우저에만 보관해요.</small></div></div>
 <div class="note" style="padding-left:200px;border-bottom:1px solid #f2f2f2">API 키를 넣으면 광고 표시가 없는 메일의 발신자, 제목, 본문 앞 700자를 Upstage로 보내요.<br>"(광고)" 메일과 프로모션함 메일은 보내지 않아요.<br>AI 결과는 분류와 초안 작성에만 쓰고, 메일을 보내거나 지우는 일은 AI가 하지 않아요.</div>

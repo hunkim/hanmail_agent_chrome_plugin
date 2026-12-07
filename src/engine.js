@@ -272,12 +272,24 @@
     }).sort((a, b) => b.count - a.count || b.latest - a.latest);
   }
 
+  // ---------- 오래된 돈 메일 고르기 ----------
+  // 최근 메일보다 오래된 메일은 제목과 보낸 곳만 보고 결제·청구·구독·예약 메일을 고른다. 배송 안내와 혜택·할인 홍보는 뺀다.
+  const MONEY_HINT_RE = /결제|영수증|청구|명세서|납부|고지서|요금|관리비|보험료|세금|대출|상환|자동\s*이체|이용\s*(내역|대금)|승인\s*내역|구독|멤버십|갱신|이용권|주문|구매|예약|예매|인보이스|invoice|receipt|payment|billing|\bbill\b|statement|subscription|membership|renew|trial|\border\b|purchase|charged|booking|reservation|itinerary/i;
+  const MONEY_FROM_RE = /(^|[._+-])(billing|receipts?|payments?|invoices?|orders?)([._+-]|@)/i;
+  const MONEY_NAME_RE = /\b(receipts?|billing|payments?|invoices?)\b|영수증|결제/i; // 보낸 사람 이름. 예: Uber Receipts
+  const SHIP_HINT_RE = /배송|출고|shipped|on its way|out for delivery|delivered/i;
+  const PROMO_HINT_RE = /혜택|이벤트|할인|쿠폰|특가|세일|프로모션|적립|증정|\bsale\b|% off|\bdeals?\b|\boffers?\b/i;
+  const moneyHint = (m) => {
+    const s = m.subject || '', f = m.from || {};
+    if (isAd(m) || isNoise(m) || SHIP_HINT_RE.test(s) || (PROMO_HINT_RE.test(s) && !PAID_RE.test(s))) return false;
+    return MONEY_HINT_RE.test(s) || MONEY_FROM_RE.test(f.addr || '') || MONEY_NAME_RE.test(f.name || '') || PG_RE.test(f.name || '') || ISSUER_RE.test(f.name || '');
+  };
+
   // ---------- 본문이 필요한 메일 고르기 ----------
+  // 최근 400통은 모두 읽고, 그보다 오래된 메일은 결제·청구·구독 메일만 150통까지 더 읽는다.
   function needsBody(mails, now) {
-    return mails
-      .filter((m) => !isAd(m) && now - parseTime(m.recvTime) < 120 * DAY)
-      .slice(0, 400)
-      .map((m) => m.id);
+    const ok = mails.filter((m) => !isAd(m) && now - parseTime(m.recvTime) < 120 * DAY);
+    return ok.slice(0, 400).concat(ok.slice(400).filter(moneyHint).slice(0, 150)).map((m) => m.id);
   }
 
   // ---------- 전체 분석 ----------
@@ -519,5 +531,5 @@
     };
   }
 
-  HMA.engine = { analyze, otp, wonAmount, money, needsBody, isNoise, htmlToText, tidyText, billingPeriod, tidyName, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
+  HMA.engine = { analyze, otp, wonAmount, money, needsBody, moneyHint, isNoise, htmlToText, tidyText, billingPeriod, tidyName, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
 })();
