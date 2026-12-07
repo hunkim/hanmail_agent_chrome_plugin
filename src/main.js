@@ -292,7 +292,7 @@
 
   // ---------- 화면 열고 닫기 ----------
   function openTab(tab) {
-    st.open = true; st.tab = tab; st.mail = null;
+    st.open = true; st.tab = tab; st.mail = null; st.groupTopic = '';
     if (st.pop === 'reading') st.pop = null;
     paint();
     const sc = shadow.querySelector('[data-scroll]');
@@ -577,6 +577,7 @@
     else if (a === 'group-yes') groupYes();
     else if (a === 'group-no') { if (st.offer) { groups.no.push(st.offer.key); saveGroups(); st.offer = null; paintFloat(); toast('알겠어요. 이 메일은 다시 묻지 않을게요.'); } }
     else if (a === 'group-off') groupOff(ds.key);
+    else if (a === 'group-topic') { st.groupTopic = ds.t; paintView(); const sc = shadow.querySelector('[data-scroll]'); if (sc) sc.scrollTop = 0; }
     else if (a === 'fab') {
       st.prefs.seenIntro = true; persist();
       st.pop = st.pop === 'ask' ? null : 'ask';

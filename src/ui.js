@@ -267,19 +267,24 @@ a{color:#1e6fd9;text-decoration:none}
     return `<button type="button" class="pri" data-act="ad-clean" ${n ? '' : 'disabled'}>선택한 ${n}통 삭제</button><button type="button" class="tb" data-act="ad-all">전체 선택</button><span class="hint">휴지통으로 옮겨요. 바로 되돌릴 수 있어요.</span>`;
   }
 
-  // 따로 묶은 알림 함. 제목 앞 꼬리표([저장소] 등)가 있으면 꼬리표별로 나눠 보여 준다.
+  // 따로 묶은 알림 함. 최근 메일부터 한 줄로 보여 주고, 제목 앞 꼬리표([저장소] 등)가 여러 가지면 꼬리표 단추로 골라 본다.
   function vGroup(st, g) {
-    const n = unread(g);
+    const n = unread(g), T = HMA.engine.topicOf;
+    const by = new Map();
+    for (const m of g.mails) { const t = T(m.subject); if (t) by.set(t, (by.get(t) || 0) + 1); }
+    const topics = [...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const sel = st.groupTopic && by.has(st.groupTopic) ? st.groupTopic : '';
+    const short = (t) => t.split('/').pop();
     let h = notice('묶은 알림', `${esc(g.name)} ${g.mails.length}통${n ? ` · 안 읽은 메일 ${n}통` : ''} · 보낸 곳 ${esc(g.key)}`);
     if (!g.mails.length) return h + note('지금 살펴본 범위에는 이 함에 들 메일이 없어요.');
-    const by = new Map();
-    for (const m of g.mails) { const t = HMA.engine.topicOf(m.subject) || ''; if (!by.has(t)) by.set(t, []); by.get(t).push(m); }
-    const parts = [...by.entries()].sort((a, b) => (!a[0]) - (!b[0]) || b[1].length - a[1].length);
-    const row = (m) => `<button type="button" class="row go${(m.labelIds || []).includes('UNREAD') ? ' un' : ''}" data-act="open" data-id="${esc(m.id)}" data-folder="${esc(m.folderId)}">${mailIcon}<span class="fr">${esc(m.from.name || m.from.addr)}</span><span class="sj"><b>${esc(m.subject || '(제목 없음)')}</b></span><span class="dt">${stamp(HMA.engine.parseTime(m.recvTime))}</span></button>`;
-    for (const [t, xs] of parts) {
-      if (parts.length > 1) h += sec(`${esc(t || '그 밖의 메일')} · ${xs.length}통`);
-      h += xs.slice(0, 50).map(row).join('') + (xs.length > 50 ? note(`최근 50통만 보여 줘요. 나머지 ${xs.length - 50}통은 다음 메일 편지함에 그대로 있어요.`) : '');
-    }
+    if (topics.length > 1) h += `<div style="display:flex;flex-wrap:wrap;gap:2px;padding:8px 0 8px 7px;border-bottom:1px solid #f2f2f2">${[['', `전체 ${g.mails.length}`]].concat(topics.map(([t, c]) => [t, `${short(t)} ${c}`])).map(([k, label]) => `<button type="button" class="tb${sel === k ? ' on' : ''}" data-act="group-topic" data-t="${esc(k)}" title="${esc(k)}">${esc(label)}</button>`).join('')}</div>`;
+    const xs = sel ? g.mails.filter((m) => T(m.subject) === sel) : g.mails;
+    const row = (m) => {
+      const t = T(m.subject), subj = t && topics.length > 1 ? String(m.subject).replace('[' + t + ']', '').replace(/\s+/g, ' ').trim() : m.subject;
+      return `<button type="button" class="row go${(m.labelIds || []).includes('UNREAD') ? ' un' : ''}" data-act="open" data-id="${esc(m.id)}" data-folder="${esc(m.folderId)}">${mailIcon}<span class="fr">${esc(m.from.name || m.from.addr)}</span><span class="sj">${t && topics.length > 1 && !sel ? `<span class="tag">${esc(short(t))}</span>` : ''}<b>${esc(subj || '(제목 없음)')}</b></span><span class="dt">${stamp(HMA.engine.parseTime(m.recvTime))}</span></button>`;
+    };
+    h += xs.slice(0, 100).map(row).join('');
+    if (xs.length > 100) h += note(`최근 100통만 보여 줘요. 나머지 ${xs.length - 100}통은 다음 메일 편지함에 그대로 있어요.`);
     return h + note('메일은 받은메일함에 그대로 있어요. 이 함의 메일은 살펴볼 메일 수에 세지 않고, 마감·가계부 같은 분석에서도 빼요.');
   }
 
