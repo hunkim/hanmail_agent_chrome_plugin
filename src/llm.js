@@ -155,6 +155,19 @@
       return options;
     },
 
+    // 연 메일을 서너 줄로 요약한다. 본문에 인용된 앞선 메일까지 대화 전체를 본다.
+    async summary(mail, { key } = {}) {
+      const j = await askJson(`아래 메일을 받는 사람이 열어 보기 전에 읽을 요약을 쓴다. 본문에 인용된 앞선 메일이 있으면 대화 전체의 흐름을 요약한다.
+형식: {"lines":["요약 한 줄", ...]}
+- 한국어로 2~4줄. 한 줄은 45자 이내의 완결된 문장.
+- 누가 무엇을 알리거나 요청했는지, 날짜·금액·장소, 받는 사람이 해야 할 일이 있으면 마지막 줄에 쓴다.
+- 메일에 없는 내용은 쓰지 않는다. 인사말, 서명, 법적 고지는 뺀다.
+메일: ${JSON.stringify(mailView(mail, 6000))}`, key, 0);
+      const lines = (Array.isArray(j.lines) ? j.lines : []).map((l) => str(l, 90)).filter(Boolean).slice(0, 4);
+      if (!lines.length) throw new Error('요약을 만들지 못했어요');
+      return lines;
+    },
+
     // 사용자가 시킨 일을 한다: 메일 찾기, 편지함에 대한 질문에 답하기, 메일 초안 쓰기.
     // 돌려주는 값: { kind: 'answer', answer, mails } | { kind: 'write', mail, subject, body } | { notFound } | { unsupported }
     async command(text, mails, getText, { key, now = new Date(), facts = '', history = [] } = {}) {

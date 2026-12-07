@@ -274,12 +274,19 @@ a{color:#1e6fd9;text-decoration:none}
   }
 
   // 메일 한 통을 Agent 화면 안에서 보여 준다. 본문은 스크립트가 돌지 않는 틀 안에 넣는다.
+  // 연 메일의 요약 칸. 요약이 없으면 자리만 둔다.
+  function mailSum(x) {
+    const s = x && x.summary;
+    if (!s) return '<div id="mail-sum"></div>';
+    const inner = s === 'loading' ? '<span style="color:#757575">요약하는 중이에요…</span>' : s.map((l) => `<div>· ${esc(l)}</div>`).join('');
+    return `<div id="mail-sum" style="background:#f5f8ff;border-radius:6px;padding:10px 14px;margin:0 0 12px;font-size:13px;line-height:1.7;color:#222"><b style="font-size:12px;color:#1e84ff">Agent 요약</b>${inner}</div>`;
+  }
   function vMail(st) {
     const x = st.mail;
     const doc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:"><base target="_blank"><style>body{margin:0;padding:4px 2px;font:14px/1.6 AppleSDGothicNeo-Regular,'Malgun Gothic',sans-serif;color:#111;word-break:break-word}img{max-width:100%;height:auto}table{max-width:100%}</style>${x.html || ''}`;
     const body = x.error ? note(esc(x.error)) : x.html == null ? note('메일을 불러오는 중이에요') : `<iframe class="mailbody" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="메일 본문" srcdoc="${esc(doc)}"></iframe>`;
     return `<div class="tbar"><button type="button" class="tb" data-act="mail-back">‹ 목록</button><button type="button" class="tb" data-act="reply" data-id="${esc(x.id)}">답장 쓰기</button><button type="button" class="tb" data-act="mail-orig" style="margin-left:auto">다음 메일에서 열기</button></div>
-<div class="mailhead"><h1>${esc(x.subject || '(제목 없음)')}</h1><div><b>${esc(x.name || x.addr || '')}</b>${x.name && x.addr ? ` &lt;${esc(x.addr)}&gt;` : ''}<span>${x.time ? stamp(x.time) : ''}</span></div></div>${body}`;
+<div class="mailhead"><h1>${esc(x.subject || '(제목 없음)')}</h1><div><b>${esc(x.name || x.addr || '')}</b>${x.name && x.addr ? ` &lt;${esc(x.addr)}&gt;` : ''}<span>${x.time ? stamp(x.time) : ''}</span></div></div>${mailSum(x)}${body}`;
   }
   function view(st) {
     if (!st.open) return '';
@@ -374,5 +381,5 @@ ${EXAMPLES.map((e) => `<button type="button" class="ex" data-act="ask-ex" data-t
 </div></div>`;
   }
 
-  HMA.ui = { CSS, PAGE_CSS, BOXES, CHARS, SLIDES, model, menu, view, float, demo, won, day, stamp };
+  HMA.ui = { CSS, PAGE_CSS, BOXES, CHARS, SLIDES, model, menu, view, float, demo, mailSum, won, day, stamp };
 })();

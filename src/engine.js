@@ -49,6 +49,7 @@
     if (FOREIGN_RE.test(text)) return null;
     return new RegExp('(^|[^\\d,.])' + num + '(?!\\d|[.,]\\d)').test(text) ? n : null;
   }
+  const EVENT_RE = /webinar|seminar|conference|workshop|meetup|summit|register now|event alert|웨비나|세미나|컨퍼런스|콘퍼런스|워크숍|워크샵|밋업|강연|포럼|설명회/i;
   // AI가 준 금액을 원화로 바꾼다. 외화는 본문에 그 숫자가 있을 때만 오늘 환율로 환산한다.
   function money(ai, text, rates) {
     if (!ai || !ai.amount) return null;
@@ -278,7 +279,9 @@
         }
         const d = date ? dday(date, now) : null;
         const fresh = now - recv < 45 * DAY;
-        if ((date && d >= -7) || (!date && fresh)) {
+        // 세미나·웨비나 같은 행사 홍보와 한 달 넘게 남은 신청 안내는 챙길 마감으로 보지 않는다.
+        const promo = type === 'apply' && (EVENT_RE.test(m.subject || '') || (d != null && d > 30));
+        if (!promo && ((date && d >= -7) || (!date && fresh))) {
           deadlines.push({
             id: m.id, folderId: m.folderId, type, label: LABELS[type], sender: s.name, subject: m.subject,
             date, dday: d, amount, fx, secure, recv, sum: ai && !secure ? ai.sum : '', ai: !!ai,

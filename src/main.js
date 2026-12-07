@@ -176,6 +176,7 @@
 
   // 메일을 Agent 화면 안에서 바로 보여 준다. 본문 조회는 읽음 표시를 바꾸지 않는다.
   const escText = (t) => String(t || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const sumCache = new Map(); // 메일 id → 요약. 이 탭에서 연 메일만 기억한다.
   function openMail(id, folder) {
     const m = mailsCache.find((x) => x.id === id);
     if (!m) return st.mode === 'sample' ? toast('샘플 메일이라 열 수 없어요') : openOrig(id, folder);
@@ -185,8 +186,16 @@
     const mail = st.mail = { id, folder: folder || m.folderId, subject: m.subject, name: m.from.name, addr: m.from.addr, time: HMA.engine.parseTime(m.recvTime), html: null };
     paintView();
     const show = (html, error) => { if (st.mail !== mail) return; mail.html = html; mail.error = error || null; paintView(); };
-    if (st.mode === 'sample') return show(`<div style="white-space:pre-wrap">${escText(m.text)}</div>`);
-    HMA.api.body(id).then((h) => show(h || '<p>본문이 비어 있어요.</p>'), () => show('', '메일을 불러오지 못했어요. "다음 메일에서 열기"로 열어 보세요.'));
+    // 메일을 열 때만 요약한다. 본문 창은 다시 그리지 않고 요약 칸만 바꾼다.
+    const sum = (text) => {
+      if (!st.aiOn || !String(text || '').trim()) return;
+      const put = (v) => { if (st.mail !== mail) return; mail.summary = v; const el = shadow.getElementById('mail-sum'); if (el) el.outerHTML = HMA.ui.mailSum(mail); };
+      if (sumCache.has(id)) return put(sumCache.get(id));
+      put('loading');
+      HMA.llm.summary({ ...m, text }, { key: st.cfg.key }).then((lines) => { sumCache.set(id, lines); put(lines); }, () => put(null));
+    };
+    if (st.mode === 'sample') { show(`<div style="white-space:pre-wrap">${escText(m.text)}</div>`); return sum(m.text); }
+    HMA.api.body(id).then((h) => { show(h || '<p>본문이 비어 있어요.</p>'); sum(HMA.engine.htmlToText(h || '')); }, () => show('', '메일을 불러오지 못했어요. "다음 메일에서 열기"로 열어 보세요.'));
   }
   function openOrig(id, folder) {
     if (st.mode === 'sample') { toast('샘플 화면이라 다음 메일로 이동하지 않아요'); return; }
