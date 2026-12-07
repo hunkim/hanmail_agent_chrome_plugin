@@ -210,7 +210,7 @@
   function needsBody(mails, now) {
     return mails
       .filter((m) => !isAd(m) && now - parseTime(m.recvTime) < 120 * DAY)
-      .slice(0, 120)
+      .slice(0, 400)
       .map((m) => m.id);
   }
 

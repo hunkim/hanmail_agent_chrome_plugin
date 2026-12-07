@@ -32,7 +32,7 @@
   other
 - due: 기한·예정일·이용일. YYYY-MM-DD 형식. 본문에 연도가 없으면 받은 날짜(recv) 이후의 가장 가까운 날짜로 본다. 모르면 null. purchase에는 쓰지 않는다
 - arrive: 배송 도착 예정일. YYYY-MM-DD 또는 null
-- amount: 결제했거나 낼 금액. 메일에 적힌 숫자 그대로(외화면 소수점 포함), 환산하지 않는다. 여러 개면 총 결제금액. 모르면 null
+- amount: 결제했거나 낼 금액. 메일에 적힌 값을 JSON 숫자로 쓴다. 쉼표와 통화 기호는 빼고(예: 2,340.50은 2340.5), 외화면 소수점을 살리고, 환산하지 않는다. 여러 개면 총 결제금액. 모르면 null
 - cur: amount의 통화. ISO 4217 세 글자(원화 KRW, $ USD, HK$ HKD, ₱ PHP, ¥ JPY, € EUR 등). amount가 null이면 null
 - merchant: 실제 판매자·서비스 이름. 결제 대행사가 보낸 메일이면 대행사가 아니라 가맹점 이름. 모르면 null
 - sub: 매달·매년 반복 결제되는 구독이면 true
@@ -80,23 +80,36 @@
   const p2 = (n) => String(n).padStart(2, '0');
   const iso = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 
+  // AI 답에서 메일별 결과를 꺼낸다. JSON이 깨졌거나 중간에 잘렸으면 온전한 항목만 건진다.
+  function parseItems(text) {
+    // 금액에 쉼표를 넣어 JSON을 깨뜨리는 경우("amount": 2,340.50)를 고친다.
+    const t = String(text || '').replace(/("amount"\s*:\s*)(\d{1,3}(?:,\d{3})+(?:\.\d+)?)/g, (_, k, n) => k + n.replace(/,/g, ''));
+    try { const j = JSON.parse(t); if (Array.isArray(j.items)) return j.items; if (Number.isInteger(j.i)) return [j]; } catch (e) {}
+    const out = [];
+    for (const m of t.match(/\{[^{}]*\}/g) || []) { try { const x = JSON.parse(m); if (Number.isInteger(x.i)) out.push(x); } catch (e) {} }
+    return out;
+  }
   async function classifyBatch(batch, key, now) {
     const input = batch.map((m, i) => ({
       i, from: `${m.from.name || ''} <${m.from.addr || ''}>`, recv: iso(HMA.engine.parseTime(m.recvTime)),
       subject: String(m.subject || '').slice(0, 150), body: String(m.text || '').slice(0, 700),
     }));
     const data = await call({
-      model: MODEL, temperature: 0, response_format: { type: 'json_object' },
+      model: MODEL, temperature: 0, max_tokens: 3000, response_format: { type: 'json_object' },
       messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: `오늘 날짜: ${iso(now)}\n메일 목록:\n${JSON.stringify(input)}` }],
     }, key);
     const text = data && data.choices && data.choices[0] && data.choices[0].message ? data.choices[0].message.content : '';
-    let items = [];
-    try { items = JSON.parse(text).items || []; } catch (e) { const m = /\{[\s\S]*\}/.exec(text || ''); if (m) try { items = JSON.parse(m[0]).items || []; } catch (e2) {} }
     const out = {};
-    for (const it of items) {
+    for (const it of parseItems(text)) {
       const mail = batch[it && it.i];
       const c = clean(it);
       if (mail && c) out[mail.id] = c;
+    }
+    // 답에서 빠진 메일은 한 통씩 다시 묻는다. 그래도 없으면 부른 쪽에서 실패로 센다.
+    const missing = batch.filter((m) => !out[m.id]);
+    if (missing.length && batch.length > 1) {
+      console.warn(`[HMA] AI 분류 답에서 ${batch.length}통 중 ${missing.length}통이 빠져 다시 물어요 (답 길이 ${String(text).length}, 끝남: ${data && data.choices && data.choices[0] ? data.choices[0].finish_reason : '?'})`);
+      for (const m of missing) { try { Object.assign(out, await classifyBatch([m], key, now)); } catch (e) {} }
     }
     return out;
   }
@@ -216,7 +229,7 @@ answer에는 메일 번호를 쓰지 않는다. 메일은 보낸 사람이나 �
       const cache = (useCache && (await store.get(CACHE_KEY))) || {};
       const result = {};
       const todo = [];
-      for (const m of mails) (cache[m.id] ? (result[m.id] = cache[m.id]) : todo.push(m));
+      for (const m of mails) { if (cache[m.id]) result[m.id] = cache[m.id]; else if (m.text != null) todo.push(m); }
       const batches = [];
       for (let i = 0; i < todo.length; i += 6) batches.push(todo.slice(i, i + 6));
       let done = 0, failed = 0, lastError = null;
@@ -224,8 +237,8 @@ answer에는 메일 번호를 쓰지 않는다. 메일은 보낸 사람이나 �
       const worker = async () => {
         while (queue.length) {
           const b = queue.shift();
-          try { Object.assign(result, await classifyBatch(b, key, now)); }
-          catch (e) { failed += b.length; lastError = e; }
+          try { const r = await classifyBatch(b, key, now); Object.assign(result, r); const miss = b.length - Object.keys(r).length; if (miss) { failed += miss; lastError = lastError || new Error('AI가 답하지 않은 메일이 있어요.'); } }
+          catch (e) { failed += b.length; lastError = e; console.warn('[HMA] AI 분류 호출 실패: ' + (e && e.message)); }
           done += b.length;
           onProgress && onProgress(done, todo.length);
         }

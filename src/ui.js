@@ -300,7 +300,7 @@ a{color:#1e6fd9;text-decoration:none}
       if (st.aiNote) body += note(esc(st.aiNote));
     }
     const min = st.loadedAt ? Math.floor((Date.now() - st.loadedAt) / 60000) : null;
-    const age = st.loading || min == null ? '' : `<span style="margin-left:auto;color:#999;font-size:12px">${min < 1 ? '방금' : min + '분 전'}</span>`;
+    const age = st.loading || min == null ? '' : `<span style="margin-left:auto;color:#999;font-size:12px">${min < 1 ? '방금' : min < 60 ? min + '분 전' : Math.floor(min / 60) + '시간 전'}</span>`;
     bar += age + `<button type="button" class="tb" data-act="refresh" style="${age ? '' : 'margin-left:auto'}"${st.loading ? ' disabled' : ''}>${st.loading ? '새 메일 확인 중…' : '새로고침'}</button>`;
     return `<div class="view" style="${pos}">${chips}<div class="tbar">${bar}</div><div class="list" data-scroll>${body}</div></div>`;
   }

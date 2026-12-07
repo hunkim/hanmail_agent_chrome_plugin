@@ -110,7 +110,7 @@
     const bodies = todo.length ? await HMA.api.bodies(todo, (a, b) => { st.progress = `새 메일 ${b}통 가운데 ${a}통을 읽었어요`; paintView(); }) : {};
     const keep = {};
     for (const id of ids) {
-      const t = saved[id] || (bodies[id] ? HMA.engine.htmlToText(bodies[id]).slice(0, 3000) : '');
+      const t = saved[id] || (bodies[id] ? HMA.engine.htmlToText(bodies[id]).slice(0, 2000) : '');
       if (t) keep[id] = t;
     }
     for (const m of mails) if (ids.includes(m.id)) m.text = keep[m.id] || '';
@@ -128,7 +128,7 @@
       llmCache = null; st.aiNote = '';
       st.aiOn = !!(st.cfg.enabled && st.cfg.key);
       if (st.aiOn) {
-        const targets = mails.filter((m) => !HMA.engine.isAd(m) && m.text != null);
+        const targets = mails.filter((m) => !HMA.engine.isAd(m)); // 본문을 읽지 않은 예전 메일은 저장해 둔 분류만 쓴다
         st.progress = 'AI가 메일을 분류하는 중이에요'; paintView();
         const out = await HMA.llm.classify(targets, { key: st.cfg.key, onProgress: (a, b) => { st.progress = `AI가 ${b}통 가운데 ${a}통을 분류했어요`; paintView(); } });
         llmCache = out.result;
@@ -147,7 +147,7 @@
     if (quiet) { paintMenu(); paintView(); } else paint();
   }
   // 1분마다 새 메일이 왔는지 보고, 왔거나 5분이 지났으면 조용히 새로 고친다. 메일을 읽거나 무언가 쓰는 중에는 하지 않는다.
-  setInterval(async () => {
+  const autoRefresh = async () => {
     if (!alive() || st.loading || st.error || !st.data || document.hidden) return;
     if (st.mail || st.pop || st.tab === 'settings' || st.tab === 'compose') return;
     let fresh = false;
@@ -156,7 +156,9 @@
     }
     if (fresh || Date.now() - (st.loadedAt || 0) > 5 * 60000) load(true, true);
     else paintView();
-  }, 60000);
+  };
+  setInterval(autoRefresh, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) autoRefresh(); }); // 탭으로 돌아오면 바로 확인
   function reanalyze() {
     st.data = HMA.engine.analyze(mailsCache, new Date(), llmCache, fxRates);
     st.adSel = pickAds();
