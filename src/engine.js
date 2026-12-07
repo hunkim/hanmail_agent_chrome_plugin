@@ -285,6 +285,50 @@
     return MONEY_HINT_RE.test(s) || MONEY_FROM_RE.test(f.addr || '') || MONEY_NAME_RE.test(f.name || '') || PG_RE.test(f.name || '') || ISSUER_RE.test(f.name || '');
   };
 
+  // ---------- 자주 오는 알림 묶기 ----------
+  // 같은 주소에서 온 메일을 한 묶음으로 본다. 주소의 +꼬리표와 긴 일련번호는 떼고 본다(reply+AB12…@, 1234567@).
+  function groupKey(m) {
+    const [local, dom] = String((m.from && m.from.addr) || '').toLowerCase().trim().split('@');
+    if (!local || !dom) return '';
+    const l = local.replace(/\+.*/, '');
+    return /[0-9a-f]{12,}|\d{6,}/.test(l) ? '@' + dom : l + '@' + dom;
+  }
+  // 제목 앞 대괄호 꼬리표. 예: [UpstageAI/studio-pipeline], [JIRA]
+  const topicOf = (s) => { const x = /^\s*(?:(?:re|fwd?)\s*:\s*)*\[([^\]]{1,40})\]/i.exec(s || ''); return x ? x[1].trim() : ''; };
+  const tops = (xs, n) => { const c = {}; for (const x of xs) if (x) c[x] = (c[x] || 0) + 1; return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, n).map((e) => e[0]); };
+  const BRAND = { github: 'GitHub', gitlab: 'GitLab', linkedin: 'LinkedIn', youtube: 'YouTube' };
+  // 묶을 만한 후보: 최근 14일 동안 이틀 넘게 20통 이상 온 곳. 광고(광고 모음에서 다룬다)와 결제·청구 메일이 많은 곳, skip에 있는 곳은 뺀다.
+  function groupCandidates(mails, now, skip) {
+    const by = new Map();
+    for (const m of mails) {
+      if (isAd(m) || ['SENT', 'DRAFT', 'SPAM', 'TRASH'].includes(m.folderId) || now - parseTime(m.recvTime) > 14 * DAY) continue;
+      const k = groupKey(m);
+      if (!k || skip.has(k)) continue;
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(m);
+    }
+    const out = [];
+    for (const [key, xs] of by) {
+      if (xs.length < 20 || new Set(xs.map((m) => String(m.recvTime).slice(0, 8))).size < 2) continue;
+      if (xs.filter(moneyHint).length > xs.length * 0.3) continue;
+      const names = tops(xs.map((m) => (m.from && m.from.name) || ''), 3);
+      const brand = (rootDomain(key).split('.')[0] || key).toLowerCase();
+      const topics = xs.map((m) => topicOf(m.subject));
+      const topic = tops(topics, 1)[0];
+      const main = topic && topics.filter((t) => t === topic).length >= xs.length * 0.8 ? topic.split('/').pop() : '';
+      out.push({
+        key, count: xs.length, names, topics: tops(topics, 5),
+        unread: xs.filter((m) => (m.labelIds || []).includes('UNREAD')).length,
+        days: Math.max(1, Math.ceil((now - Math.min(...xs.map((m) => parseTime(m.recvTime)))) / DAY)),
+        subjects: xs.slice(0, 8).map((m) => String(m.subject || '').slice(0, 90)),
+        auto: xs.filter((m) => isNoise(m) || isAutomated(m)).length / xs.length,
+        // AI가 없을 때 쓰는 이름: 대부분 같은 꼬리표면 그 꼬리표, 보낸 이름이 하나뿐이면 그 이름, 아니면 도메인 이름
+        name: (main || (names.length === 1 && names[0]) || BRAND[brand] || brand.charAt(0).toUpperCase() + brand.slice(1)).slice(0, 14) + ' 알림',
+      });
+    }
+    return out.sort((a, b) => b.count - a.count);
+  }
+
   // ---------- 본문이 필요한 메일 고르기 ----------
   // 최근 400통은 모두 읽고, 그보다 오래된 메일은 결제·청구·구독 메일만 150통까지 더 읽는다.
   function needsBody(mails, now) {
@@ -531,5 +575,5 @@
     };
   }
 
-  HMA.engine = { analyze, otp, wonAmount, money, needsBody, moneyHint, isNoise, htmlToText, tidyText, billingPeriod, tidyName, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
+  HMA.engine = { analyze, otp, wonAmount, money, needsBody, moneyHint, isNoise, groupKey, topicOf, groupCandidates, htmlToText, tidyText, billingPeriod, tidyName, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
 })();

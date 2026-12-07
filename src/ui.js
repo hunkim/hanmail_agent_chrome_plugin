@@ -16,6 +16,7 @@
     loop: '<path d="M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2"></path>',
     receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"></path><path d="M9 8h6M9 12h6"></path>',
     tag: '<path d="M3 12V4h8l10 10-8 8z"></path><circle cx="8" cy="9" r="1.2"></circle>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>',
     gear: '<circle cx="12" cy="12" r="3"></circle><circle cx="12" cy="12" r="8"></circle>',
   };
 
@@ -61,11 +62,15 @@
 body.hma-open .snb_mail li.on{background:transparent!important}
 body.hma-open .snb_mail li.on .link_mail{font-weight:400!important}
 `;
+  const unread = (g) => g.mails.filter((m) => (m.labelIds || []).includes('UNREAD')).length;
   function menu(st) {
     const m = model(st);
     const items = st.prefs.show ? BOXES.map((b) => {
       const n = m ? m.counts[b.id] : 0;
       return `<li><button type="button" class="hma-item${st.open && st.tab === b.id ? ' hma-on' : ''}" data-hma="tab" data-tab="${b.id}">${svg(ICON[b.icon])}<span>${b.name}</span>${n ? `<i>${n}</i>` : ''}</button></li>`;
+    }).join('') + (st.groups || []).map((g) => {
+      const n = unread(g);
+      return `<li><button type="button" class="hma-item${st.open && st.tab === 'g:' + g.key ? ' hma-on' : ''}" data-hma="tab" data-tab="g:${esc(g.key)}">${svg(ICON.folder)}<span>${esc(g.name)}</span>${n ? `<i>${n}</i>` : ''}</button></li>`;
     }).join('') : '';
     return `<div class="hma-tit"><span>Agent 분류함<button type="button" class="hma-pill" data-hma="demo">데모</button></span><button type="button" class="hma-gear" data-hma="tab" data-tab="settings" aria-label="Agent 분류함 설정">${svg(ICON.gear, '#7f7f7f')}</button></div><ul>${items}</ul>`;
   }
@@ -262,6 +267,22 @@ a{color:#1e6fd9;text-decoration:none}
     return `<button type="button" class="pri" data-act="ad-clean" ${n ? '' : 'disabled'}>선택한 ${n}통 삭제</button><button type="button" class="tb" data-act="ad-all">전체 선택</button><span class="hint">휴지통으로 옮겨요. 바로 되돌릴 수 있어요.</span>`;
   }
 
+  // 따로 묶은 알림 함. 제목 앞 꼬리표([저장소] 등)가 있으면 꼬리표별로 나눠 보여 준다.
+  function vGroup(st, g) {
+    const n = unread(g);
+    let h = notice('묶은 알림', `${esc(g.name)} ${g.mails.length}통${n ? ` · 안 읽은 메일 ${n}통` : ''} · 보낸 곳 ${esc(g.key)}`);
+    if (!g.mails.length) return h + note('지금 살펴본 범위에는 이 함에 들 메일이 없어요.');
+    const by = new Map();
+    for (const m of g.mails) { const t = HMA.engine.topicOf(m.subject) || ''; if (!by.has(t)) by.set(t, []); by.get(t).push(m); }
+    const parts = [...by.entries()].sort((a, b) => (!a[0]) - (!b[0]) || b[1].length - a[1].length);
+    const row = (m) => `<button type="button" class="row go${(m.labelIds || []).includes('UNREAD') ? ' un' : ''}" data-act="open" data-id="${esc(m.id)}" data-folder="${esc(m.folderId)}">${mailIcon}<span class="fr">${esc(m.from.name || m.from.addr)}</span><span class="sj"><b>${esc(m.subject || '(제목 없음)')}</b></span><span class="dt">${stamp(HMA.engine.parseTime(m.recvTime))}</span></button>`;
+    for (const [t, xs] of parts) {
+      if (parts.length > 1) h += sec(`${esc(t || '그 밖의 메일')} · ${xs.length}통`);
+      h += xs.slice(0, 50).map(row).join('') + (xs.length > 50 ? note(`최근 50통만 보여 줘요. 나머지 ${xs.length - 50}통은 다음 메일 편지함에 그대로 있어요.`) : '');
+    }
+    return h + note('메일은 받은메일함에 그대로 있어요. 이 함의 메일은 살펴볼 메일 수에 세지 않고, 마감·가계부 같은 분석에서도 빼요.');
+  }
+
   function vSettings(st) {
     const p = st.prefs, c = st.cfg;
     const chars = CHARS.map((x) => `<button type="button" class="pick${p.ch === x.id ? ' on' : ''}" data-act="pick-char" data-ch="${x.id}" aria-pressed="${p.ch === x.id}"><img src="${charSrc(x.id)}" alt=""><span>${x.name}</span></button>`).join('');
@@ -271,7 +292,7 @@ a{color:#1e6fd9;text-decoration:none}
 <div class="set">
 <div class="srow"><label for="s-show">Agent 분류함 사용</label><div class="ct"><input id="s-show" type="checkbox" data-act="set-show" ${p.show ? 'checked' : ''} ${ck}><small>왼쪽 메뉴에 Agent 분류함을 보여 줘요.</small></div></div>
 <div class="srow" style="min-height:96px"><div class="lb">둥둥이 캐릭터</div><div class="ct">${chars}<small>오른쪽 아래에 떠 있는 Agent 버튼이에요.</small></div></div>
-<div class="srow"><label for="s-count">살펴볼 메일</label><div class="ct"><select id="s-count" class="inp" data-act="set-count">${counts}</select><small>많이 살펴볼수록 처음 정리하는 데 시간이 더 걸려요. GitHub·GitLab 저장소 알림은 세지 않고 빼요. 이보다 오래된 두 달 치 메일은 제목과 보낸 곳만 보고 결제·청구·구독 메일을 150통까지 더 읽어요.</small></div></div>
+<div class="srow"><label for="s-count">살펴볼 메일</label><div class="ct"><select id="s-count" class="inp" data-act="set-count">${counts}</select><small>많이 살펴볼수록 처음 정리하는 데 시간이 더 걸려요. GitHub·GitLab 저장소 알림과 따로 묶은 알림은 세지 않고 빼요. 이보다 오래된 두 달 치 메일은 제목과 보낸 곳만 보고 결제·청구·구독 메일을 150통까지 더 읽어요.</small></div></div>
 <div class="srow"><label for="s-ai">AI 분류</label><div class="ct"><input id="s-ai" type="checkbox" data-act="set-ai" ${c.enabled ? 'checked' : ''} ${ck}><small>Solar Mini 4.5가 메일을 읽고 분류해요. 기본으로 켜져 있고, 아래에 API 키를 넣으면 동작해요.</small></div></div>
 <div class="srow"><label for="s-key">Upstage API 키</label><div class="ct"><input id="s-key" class="inp" type="password" data-field="key" value="${esc(c.key)}" placeholder="up_로 시작하는 키" autocomplete="off" style="width:300px"><small>이 브라우저에만 보관해요.</small></div></div>
 <div class="note" style="padding-left:200px;border-bottom:1px solid #f2f2f2">API 키를 넣으면 광고 표시가 없는 메일의 발신자, 제목, 본문 앞 700자를 Upstage로 보내요.<br>"(광고)" 메일과 프로모션함 메일은 보내지 않아요.<br>AI 결과는 분류와 초안 작성에만 쓰고, 메일을 보내거나 지우는 일은 AI가 하지 않아요.</div>
@@ -313,7 +334,7 @@ a{color:#1e6fd9;text-decoration:none}
     if (st.tab === 'settings') return `<div class="view" style="${pos}">${vSettings(st)}</div>`;
     if (st.tab === 'compose' && st.composeMock) return `<div class="view" style="${pos}">${vCompose(st)}</div>`;
     const m = model(st);
-    const chips = `<div class="chips">${BOXES.map((b) => `<button type="button" class="chip${st.tab === b.id ? ' on' : ''}" data-act="tab" data-tab="${b.id}">${b.name}${m && m.counts[b.id] ? ' ' + m.counts[b.id] : ''}</button>`).join('')}<button type="button" class="round" data-act="tab" data-tab="settings" aria-label="Agent 분류함 설정">${svg(ICON.gear)}</button></div>`;
+    const chips = `<div class="chips" style="flex-wrap:wrap">${BOXES.map((b) => `<button type="button" class="chip${st.tab === b.id ? ' on' : ''}" data-act="tab" data-tab="${b.id}">${b.name}${m && m.counts[b.id] ? ' ' + m.counts[b.id] : ''}</button>`).join('')}${(st.groups || []).map((g) => `<button type="button" class="chip${st.tab === 'g:' + g.key ? ' on' : ''}" data-act="tab" data-tab="g:${esc(g.key)}">${esc(g.name)}</button>`).join('')}<button type="button" class="round" data-act="tab" data-tab="settings" aria-label="Agent 분류함 설정">${svg(ICON.gear)}</button></div>`;
     if (st.mail) return `<div class="view" style="${pos}">${chips}${vMail(st)}</div>`;
     let bar = '', body = '';
     if (st.error) body = notice('오류', esc(st.error)) + note('<button type="button" class="chip" data-act="refresh">다시 시도</button>');
@@ -322,7 +343,9 @@ a{color:#1e6fd9;text-decoration:none}
       if (st.tab === 'due') bar = dueBar(st, m);
       if (st.tab === 'ads') bar = adsBar(st);
       if (st.tab === 'ledger') bar = '<button type="button" class="tb" data-act="csv">표로 내보내기</button>';
-      body = st.tab === 'today' ? vToday(st, m) : st.tab === 'due' ? vDue(st, m) : st.tab === 'subs' ? vSubs(st) : st.tab === 'ledger' ? vLedger(st) : vAds(st);
+      const g = (st.groups || []).find((x) => 'g:' + x.key === st.tab);
+      if (g) bar = `<button type="button" class="tb" data-act="group-off" data-key="${esc(g.key)}">묶음 풀기</button><span class="hint">풀면 이 메일들을 다시 살펴보고 분석해요.</span>`;
+      body = g ? vGroup(st, g) : st.tab.startsWith('g:') ? note('이 묶음은 풀렸어요.') : st.tab === 'today' ? vToday(st, m) : st.tab === 'due' ? vDue(st, m) : st.tab === 'subs' ? vSubs(st) : st.tab === 'ledger' ? vLedger(st) : vAds(st);
       if (st.aiNote) body += note(esc(st.aiNote));
     }
     const min = st.loadedAt ? Math.floor((Date.now() - st.loadedAt) / 60000) : null;
@@ -374,6 +397,14 @@ ${EXAMPLES.map((e) => `<button type="button" class="ex" data-act="ask-ex" data-t
     let pop = '';
     const head = (t) => `<div style="display:flex;align-items:center"><h2>${t}</h2><button type="button" class="x" data-act="pop-close" aria-label="닫기">✕</button></div>`;
     if (st.pop === 'ask') pop = `<div class="pop" role="dialog" aria-label="Agent에게 시키기">${head(st.draft ? esc(st.draft.title || 'Agent가 쓴 메일') : 'Agent에게 시키기')}${st.draft ? popDraft(st) : popAsk(st)}</div>`;
+    else if (st.offer && st.prefs.seenIntro) {
+      const o = st.offer;
+      pop = `<div class="pop" role="dialog" aria-label="알림 묶기 제안" style="width:380px">${head('자주 오는 알림을 묶을까요?')}
+<div style="margin-top:8px;line-height:1.6">최근 ${o.days}일 동안 같은 곳에서 <b>${o.count}통</b>이 왔어요${o.unread >= o.count * 0.7 ? '. 대부분 아직 안 읽으셨어요' : ''}. <b>${esc(o.name)}</b> 함으로 따로 묶어 둘까요?</div>
+<div style="font-size:12px;color:#757575;margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(o.key)} · ${esc(o.sample)}</div>
+<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="pri" data-act="group-yes">묶기</button><button type="button" class="chip" data-act="group-no">괜찮아요</button></div>
+<span class="fl">메일은 옮기거나 지우지 않아요. 왼쪽 Agent 분류함에 함이 생기고, 이 메일들은 분석에서 빼요.</span></div>`;
+    }
     else if (st.pop === 'reading' && st.reading) pop = `<div class="pop" role="dialog" aria-label="Agent 요약">${head('Agent 요약')}${popReading(st)}</div>`;
     const toast = st.toast ? `<div class="toast" role="status"><span>${esc(st.toast.text)}</span>${st.toast.undo ? '<button type="button" data-act="undo">되돌리기</button>' : ''}</div>` : '';
     const otp = st.otp ? `<div class="toast" role="status" style="bottom:150px"><span>${esc(st.otp.sender)} 인증번호 <b style="font-size:16px;letter-spacing:1px">${esc(st.otp.code)}</b></span><button type="button" data-act="otp-copy">복사</button><button type="button" data-act="otp-close" aria-label="닫기">✕</button></div>` : '';

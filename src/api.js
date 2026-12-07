@@ -14,7 +14,7 @@
     // keep: 남길 메일을 고르는 함수. 고른 메일이 max통이 될 때까지 더 읽는다(최대 60쪽).
     // stopAt: 이미 받은 메일 id. 그 메일을 만나면 멈춘다(새 메일만 받을 때).
     async list(max = 500, folder = 'ALL', { keep = null, stopAt = null } = {}) {
-      const out = [];
+      const out = [], skipped = [];
       const pages = keep ? Math.min(60, Math.ceil(max / 100) * 6) : Math.ceil(max / 100);
       let p = 0;
       for (; p < pages; p++) {
@@ -22,11 +22,12 @@
         const got = j.mails || [];
         const stop = stopAt ? got.findIndex((m) => stopAt.has(m.id)) : -1;
         const page = stop >= 0 ? got.slice(0, stop) : got;
-        out.push(...(keep ? page.filter(keep) : page));
+        for (const m of page) (!keep || keep(m) ? out : skipped).push(m);
         if (stop >= 0 || out.length >= max || (p + 1) * 100 >= (j.total || 0) || !got.length) break;
       }
       const res = out.slice(0, max);
       res.offset = Math.min(p, pages - 1) * 100; // 마지막으로 읽은 쪽의 위치. 더 오래된 메일은 여기서부터 훑는다.
+      res.skipped = skipped; // keep이 뺀 메일(저장소 알림, 따로 묶은 알림). 묶은 함에 보여 준다.
       return res;
     },
 

@@ -11,7 +11,7 @@
     try { return chrome.runtime.getURL(p); } catch (e) { return ''; }
   };
   const isLive = location.hostname === 'mail.daum.net' || HMA.live === true; // HMA.live: 가짜 API로 실제 편지함처럼 시험할 때(test/live-sim.html)
-  const STORE = 'hma.v2', CACHE = 'hma.mails', READING = 'hma.reading', BODIES = 'hma.bodies.v1', KEEP = 'hma.keep.v1', SCAN = 'hma.scan.v1';
+  const STORE = 'hma.v2', CACHE = 'hma.mails', READING = 'hma.reading', BODIES = 'hma.bodies.v1', KEEP = 'hma.keep.v1', SCAN = 'hma.scan.v1', GROUPS = 'hma.groups.v1';
   const read = (s, k) => { try { return JSON.parse(s.getItem(k) || 'null'); } catch (e) { return null; } };
   const saved = read(localStorage, STORE) || {};
 
@@ -21,7 +21,7 @@
     done: new Set(saved.done || []), adSel: new Set(), toast: null, lastMove: null,
     cfg: { enabled: true, key: '' }, aiOn: false, aiNote: '',
     prefs: { show: saved.show !== false, ch: saved.ch || 'nolgu', count: saved.count || 500, seenIntro: !!saved.seenIntro },
-    dueFilter: 'all', subOpen: null, mail: null, pop: null, askText: '', chat: [], draft: null, reading: null, demo: null, composeMock: null,
+    dueFilter: 'all', subOpen: null, offer: null, groups: [], mail: null, pop: null, askText: '', chat: [], draft: null, reading: null, demo: null, composeMock: null,
     rect: { left: 251, top: 71 },
   };
   const persist = () => { try { localStorage.setItem(STORE, JSON.stringify({ done: [...st.done], ...st.prefs })); } catch (e) {} };
@@ -99,7 +99,15 @@
   let fxRates = null;
   const pickAds = () => new Set(st.data.ads.campaigns.filter((c) => !c.soft).map((c) => c.key));
 
-  const notNoise = (m) => !HMA.engine.isNoise(m); // GitHub·GitLab 저장소 알림은 세지 않고 뺀다
+  // 따로 묶은 알림. on: 묶은 함 [{key, name}], no: 묶지 않겠다고 한 곳, ai: Solar가 판단한 결과 {key: {ok, name}}
+  let groups = { on: [], no: [], ai: {} };
+  let gset = new Set();
+  let noiseCache = []; // 살펴볼 메일에서 뺀 메일(저장소 알림, 묶은 알림)의 목록 정보. 묶은 함에 보여 준다.
+  const saveGroups = () => { gset = new Set(groups.on.map((g) => g.key)); Promise.resolve(HMA.llm.store.set(GROUPS, groups)).catch(() => {}); };
+  const slim = (m) => ({ id: m.id, folderId: m.folderId, subject: m.subject, recvTime: m.recvTime, from: m.from, labelIds: m.labelIds });
+  const findMail = (id) => mailsCache.find((x) => x.id === id) || noiseCache.find((x) => x.id === id);
+  // GitHub·GitLab 저장소 알림과 따로 묶은 알림은 세지 않고 뺀다
+  const notNoise = (m) => !HMA.engine.isNoise(m) && !gset.has(HMA.engine.groupKey(m));
   // 메일이 많이 오는 편지함은 살펴볼 범위(기본 500통)가 며칠 치밖에 안 된다. 그보다 오래된 두 달 치 메일은 목록(제목·보낸 곳)만 훑어
   // 결제·청구·구독 메일을 150통까지 더 가져온다. 훑은 때를 기억해 두고, 다음에는 그 뒤로 범위 밖으로 밀려난 기간만 훑는다.
   async function scanOlder(mails, offset, kept) {
@@ -119,14 +127,16 @@
   let lastFull = 0;
   // quick: 자동 새로고침. 지난번 목록 뒤로 새로 온 메일만 받는다. 지운 메일을 반영하도록 30분마다 한 번은 전부 다시 받는다.
   async function fetchMails(force, quick) {
-    if (st.mode === 'sample') { const all = HMA.buildSample(); sentCache = all.filter((m) => m.folderId === 'SENT'); return all; }
+    if (st.mode === 'sample') { const all = HMA.buildSample(); sentCache = all.filter((m) => m.folderId === 'SENT'); noiseCache = all.filter((m) => !notNoise(m)); return all.filter(notNoise); }
     const c = !force && read(sessionStorage, CACHE);
-    if (c && c.count === st.prefs.count && Date.now() - c.t < 15 * 60000) { sentCache = c.sent || []; return c.mails; }
+    if (c && c.count === st.prefs.count && Date.now() - c.t < 15 * 60000) { sentCache = c.sent || []; noiseCache = c.noise || []; return c.mails; }
     const prev = quick && Date.now() - lastFull < 30 * 60000 ? mailsCache.filter((m) => !m.kept && !m.scanned) : [];
     const got = await HMA.api.list(st.prefs.count, 'ALL', { keep: notNoise, stopAt: prev.length ? new Set(prev.map((m) => m.id)) : null });
     const seen = new Set(got.map((m) => m.id));
     let mails = got.concat(prev.filter((m) => !seen.has(m.id))).slice(0, st.prefs.count);
     if (!prev.length) lastFull = Date.now();
+    const nseen = new Set(got.skipped.map((m) => m.id));
+    noiseCache = got.skipped.map(slim).concat(prev.length ? noiseCache.filter((m) => !nseen.has(m.id)) : []).slice(0, 1500);
     try { sentCache = await HMA.api.list(100, 'SENT'); } catch (e) { sentCache = []; }
     const kept = (await HMA.llm.store.get(KEEP)) || {};
     if (!prev.length && st.mode === 'live') {
@@ -155,7 +165,7 @@
     const have = new Set(mails.map((m) => m.id));
     for (const k of Object.values(kept)) if (!have.has(k.id)) mails.push({ ...k, kept: true });
     mails.sort((a, b) => (a.recvTime < b.recvTime ? 1 : -1));
-    try { sessionStorage.setItem(CACHE, JSON.stringify({ t: Date.now(), count: st.prefs.count, mails, sent: sentCache })); } catch (e) {}
+    try { sessionStorage.setItem(CACHE, JSON.stringify({ t: Date.now(), count: st.prefs.count, mails, sent: sentCache, noise: noiseCache })); } catch (e) {}
     return mails;
   }
   // 분석에 쓰인 메일을 최근 것부터 300통까지 기억해 둔다(본문 앞 2,000자 포함). 분석할 때마다 다시 고르므로 기한이 지나거나 오래된 메일은 저절로 빠진다.
@@ -172,6 +182,7 @@
     try {
       const mails = await fetchMails(force, quiet);
       mailsCache = mails;
+      setGroups();
       llmCache = null; st.aiNote = '';
       st.aiOn = !!(st.cfg.enabled && st.cfg.key);
       if (st.aiOn) {
@@ -194,6 +205,63 @@
     }
     st.loading = false;
     if (quiet) { paintMenu(); paintView(); } else paint();
+    if (st.data) suggest();
+  }
+
+  // ---------- 자주 오는 알림 묶기 ----------
+  function setGroups() {
+    const K = HMA.engine.groupKey;
+    st.groups = groups.on.map((g) => ({ ...g, mails: noiseCache.filter((m) => K(m) === g.key) }));
+  }
+  // 같은 곳에서 자주 오는 메일 묶음을 찾아, Solar가 묶을 만하다고 본 것 하나를 둥둥이가 묻는다.
+  // AI가 꺼져 있으면 자동 발신 메일이 대부분인 묶음만 묻는다. 묶지 않겠다고 한 곳은 다시 묻지 않는다.
+  let asking = false;
+  const later = new Set(); // ✕로 닫은 제안. 이 탭에서는 다시 묻지 않는다.
+  async function suggest() {
+    if (asking) return;
+    const skip = new Set([...gset, ...groups.no, ...later, ...Object.keys(groups.ai).filter((k) => !groups.ai[k].ok)]);
+    const cands = HMA.engine.groupCandidates(mailsCache.concat(noiseCache), new Date(), skip).slice(0, 3);
+    let pick = null;
+    if (st.aiOn) {
+      const need = cands.filter((c) => !groups.ai[c.key]);
+      if (need.length) {
+        asking = true;
+        try { Object.assign(groups.ai, await HMA.llm.group(need, { key: st.cfg.key })); saveGroups(); }
+        catch (e) { console.warn('[HMA] 묶음 판단 실패: ' + (e && e.message)); }
+        asking = false;
+      }
+      const c = cands.find((x) => groups.ai[x.key] && groups.ai[x.key].ok);
+      if (c) pick = { ...c, name: groups.ai[c.key].name };
+    } else pick = cands.find((c) => c.auto >= 0.8) || null;
+    const was = st.offer && st.offer.key;
+    st.offer = pick ? { key: pick.key, name: pick.name, count: pick.count, days: pick.days, unread: pick.unread, sample: pick.subjects[0] || '' } : null;
+    if (was !== (st.offer && st.offer.key)) paintFloat();
+  }
+  function groupYes() {
+    const o = st.offer;
+    if (!o) return;
+    groups.on.push({ key: o.key, name: o.name });
+    groups.no = groups.no.filter((k) => k !== o.key);
+    saveGroups();
+    // 이미 받은 메일 가운데 이 묶음에 든 것은 분석에서 빼고 묶은 함으로 옮겨 보여 준다. 다음에 불러올 때 빈자리만큼 더 받는다.
+    const K = HMA.engine.groupKey;
+    noiseCache = mailsCache.filter((m) => K(m) === o.key).concat(noiseCache).sort((a, b) => (a.recvTime < b.recvTime ? 1 : -1));
+    mailsCache = mailsCache.filter((m) => K(m) !== o.key);
+    sessionStorage.removeItem(CACHE);
+    st.offer = null;
+    reanalyze(); setGroups(); openTab('g:' + o.key);
+    toast(`'${o.name}' 함을 만들었어요. 메일은 옮기지 않았어요.`);
+  }
+  function groupOff(key) {
+    const g = groups.on.find((x) => x.key === key);
+    if (!g) return;
+    groups.on = groups.on.filter((x) => x !== g);
+    if (!groups.no.includes(key)) groups.no.push(key);
+    saveGroups(); setGroups();
+    sessionStorage.removeItem(CACHE);
+    st.tab = 'today';
+    load(true);
+    toast(`'${g.name}' 묶음을 풀었어요. 다시 묻지 않을게요.`);
   }
   // 방금 온 인증번호 메일이 있으면 둥둥이 옆에 코드를 띄운다. 한 번 닫은 코드는 다시 띄우지 않는다.
   const otpSeen = new Set();
@@ -236,7 +304,7 @@
   const escText = (t) => String(t || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const sumCache = new Map(); // 메일 id → 요약. 이 탭에서 연 메일만 기억한다.
   function openMail(id, folder) {
-    const m = mailsCache.find((x) => x.id === id);
+    const m = findMail(id);
     if (!m) return st.mode === 'sample' ? toast('샘플 메일이라 열 수 없어요') : openOrig(id, folder);
     const sc = shadow.querySelector('[data-scroll]');
     if (sc) st.listScroll = sc.scrollTop;
@@ -325,7 +393,7 @@
   };
 
   async function draftReply(id) {
-    const mail = mailsCache.find((m) => m.id === id);
+    const mail = findMail(id);
     if (!mail) return;
     st.pop = 'ask'; st.draft = { title: '답장 초안', loading: '답장을 쓰는 중이에요' }; paintFloat();
     const note = '답장을 미리 써 뒀어요. 어떻게 답할지 고르고, 고쳐 쓴 다음 메일쓰기 창에 넣으세요.';
@@ -506,13 +574,16 @@
     else if (a === 'ad-all') { const all = st.data.ads.campaigns; st.adSel = st.adSel.size === all.length ? new Set() : new Set(all.map((c) => c.key)); paintView(); }
     else if (a === 'ad-clean') cleanAds();
     else if (a === 'undo') undoMove();
+    else if (a === 'group-yes') groupYes();
+    else if (a === 'group-no') { if (st.offer) { groups.no.push(st.offer.key); saveGroups(); st.offer = null; paintFloat(); toast('알겠어요. 이 메일은 다시 묻지 않을게요.'); } }
+    else if (a === 'group-off') groupOff(ds.key);
     else if (a === 'fab') {
       st.prefs.seenIntro = true; persist();
       st.pop = st.pop === 'ask' ? null : 'ask';
       if (st.pop && !st.draft && st.chat.length) st.draft = { title: 'Agent에게 시키기', chat: true }; // 하던 대화를 이어서 보여 준다
       paintChat();
     }
-    else if (a === 'pop-close') { st.pop = null; st.draft = null; paintFloat(); }
+    else if (a === 'pop-close') { if (!st.pop && st.offer) { later.add(st.offer.key); st.offer = null; } st.pop = null; st.draft = null; paintFloat(); }
     else if (a === 'ask-ex') { st.askText = ds.text; runCommand(); }
     else if (a === 'ask-go') runCommand();
     else if (a === 'ask-back') { st.draft = null; st.chat = []; paintFloat(); const i = shadow.getElementById('ask'); if (i) i.focus(); }
@@ -536,6 +607,7 @@
     else if (a === 'wipe') {
       if (!window.confirm('분석 결과와 API 키를 지울까요? 메일은 지워지지 않아요.')) return;
       st.cfg = { enabled: true, key: '' }; st.done = new Set();
+      groups = { on: [], no: [], ai: {} }; saveGroups(); setGroups(); st.offer = null;
       sessionStorage.removeItem(CACHE); sessionStorage.removeItem(READING);
       Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set(HMA.llm.CACHE_KEY, {}), HMA.llm.store.set(BODIES, {}), HMA.llm.store.set(KEEP, {}), HMA.llm.store.set(SCAN, {})]).then(() => { persist(); load(true); toast('지웠어요'); });
     }
@@ -601,6 +673,9 @@
 
   restoreReading();
   paint();
-  HMA.llm.config().then((c) => { st.cfg = { enabled: !!c.enabled, key: c.key || '' }; }).catch(() => {}).then(() => load(false));
+  Promise.all([HMA.llm.config().catch(() => null), Promise.resolve(HMA.llm.store.get(GROUPS)).catch(() => null)]).then(([c, g]) => {
+    if (c) st.cfg = { enabled: !!c.enabled, key: c.key || '' };
+    if (g && Array.isArray(g.on)) { groups = { on: g.on, no: g.no || [], ai: g.ai || {} }; gset = new Set(groups.on.map((x) => x.key)); }
+  }).then(() => load(false));
   if (HMA.startOpen) openTab('today');
 })();

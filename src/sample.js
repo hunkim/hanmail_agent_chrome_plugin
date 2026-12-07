@@ -125,6 +125,13 @@
     // 캘린더 응답 알림: 동료 주소로 오지만 할 일이 없다(답장 필요에 넣지 않는다).
     m.push(mail('INBOX', '박서준', 'seojun.park@gmail.com', '수락함: 사무실 이전 회의 @ ' + kor(3) + ' 오후 3시', ago(0, 12, 5),
       `박서준님이 이 초대를 수락했습니다. 사무실 이전 회의 일시: ${kor(3)} 오후 3시~4시. 참석자: 한나(주최자), 박서준. Google 캘린더 초대`));
+    // 업무 도구 알림: 같은 곳에서 하루에도 여러 통 온다. Agent가 따로 묶을지 묻는다.
+    const JIRA = ['로그인 화면 버튼 정렬 수정', '결제 페이지 오류 메시지 개선', '알림 설정 저장 안 됨', '검색 결과 정렬 옵션 추가', '프로필 사진 업로드 실패'];
+    for (let i = 0; i < 26; i++) {
+      const k = JIRA[i % JIRA.length], n = 140 + (i % JIRA.length);
+      m.push(mail('INBOX', ['김민준', '이서연', '박도윤'][i % 3] + ' (Jira)', 'jira@acme.atlassian.net', `[JIRA] (WEB-${n}) ${k}${i % 2 ? ' — 댓글이 달렸어요' : ' — 상태가 바뀌었어요'}`, ago(Math.floor(i / 5), 9 + (i % 9), (i * 7) % 60),
+        `WEB-${n} ${k} 이슈가 업데이트되었습니다.`, { read: i % 6 === 0 }));
+    }
     return m.sort((a, b) => (a.recvTime < b.recvTime ? 1 : -1));
   };
 
