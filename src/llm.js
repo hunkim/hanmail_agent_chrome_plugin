@@ -17,13 +17,13 @@
   ad(광고·홍보·판촉: 보낸 쪽이 받는 사람에게 상품·서비스·행사를 팔거나 가입시키려는 메일. "(광고)" 표시가 없어도, 사람 이름으로 보냈어도 영업 메일(비용 절감·할인·데모·통화 제안)과 그 재촉 메일은 ad. 거래한 적 없는 곳이나 모르는 사람이 보낸 채무 조정·추심·대출·투자 권유도 ad)
   bill(받는 사람이 실제로 쓰는 서비스·기관이 보낸, 낼 돈이 있는 청구·납부 안내: 요금 청구서, 세금 고지서, 카드 대금 명세서, 결제 실패·연체 안내. 은행 계좌의 거래내역·잔액 명세서처럼 낼 돈이 없는 알림은 other)
   loan(받는 사람이 거래하는 은행·금융사가 보낸 대출 만기·상환 안내)
-  renew(구독·멤버십의 자동 갱신·정기결제 예정 안내)
+  renew(구독·멤버십의 자동 갱신·정기결제 예정 안내. 이미 결제를 마친 메일은 다음 결제일이 적혀 있어도 purchase)
   trial(무료 체험 종료 예고)
   price(요금·가격 인상이나 변경 고지)
   expire(포인트·쿠폰·도메인·인증서·보험 등의 소멸·만료 예고)
   apply(받는 사람이 기한까지 직접 해야 하는 일의 마감 안내: 신청·접수·제출, 검진 받기, 계약 갱신 의사 회신처럼 학교·기관·업체가 받는 사람에게 요구하는 것. 여러 사람에게 뿌리는 행사·세미나·웨비나 홍보나 주간 소식은 newsletter)
   booking(항공·숙박·공연·식당·병원 등 예약과 예매 확인. 예약한 곳이 보낸 홍보·메시지 알림·후기 요청은 other. 캘린더 초대·수락·일정 알림도 other)
-  purchase(이미 끝난 결제의 주문 확인·영수증. 배송 안내가 함께 있어도 결제 금액이 있으면 purchase)
+  purchase(이미 끝난 결제의 주문 확인·영수증. 배송 안내가 함께 있어도 결제 금액이 있으면 purchase. 카드사·은행이 보낸 카드 승인·결제 알림도 purchase)
   delivery(배송 출발·도착 안내만 있는 메일)
   account(가입 환영, 인증, 약관·정책 변경)
   security(로그인 알림, 비밀번호 변경, 보안 경고)
@@ -34,13 +34,13 @@
 - arrive: 배송 도착 예정일. YYYY-MM-DD 또는 null
 - amount: 결제했거나 낼 금액. 메일에 적힌 값을 JSON 숫자로 쓴다. 쉼표와 통화 기호는 빼고(예: 2,340.50은 2340.5), 외화면 소수점을 살리고, 환산하지 않는다. 여러 개면 총 결제금액. 모르면 null
 - cur: amount의 통화. ISO 4217 세 글자(원화 KRW, $ USD, HK$ HKD, ₱ PHP, ¥ JPY, € EUR 등). amount가 null이면 null
-- merchant: 실제 판매자·서비스 이름. 결제 대행사가 보낸 메일이면 대행사가 아니라 가맹점 이름. 모르면 null
+- merchant: 실제 판매자·서비스 이름. 결제 대행사·카드사·은행이 보낸 메일이면 그 회사가 아니라 가맹점 이름. 모르면 null
 - sub: 매달·매년 반복 결제되는 구독이면 true. 청구 기간(예: Oct 31–Nov 30)이 적힌 영수증이나 월·연 플랜 요금도 true
 - reply: 사람이 받는 사람에게 직접 써서, 받는 사람의 답(수락·거절·의견·일정·자료)을 기다리는 메일이면 true. 처음 연락한 사람이 직접 쓴 부탁(협력·후원·지도·강연 요청, 초대)도 true.
   false인 것: 상품·서비스를 팔려는 영업 메일과 그 재촉 메일, 서비스가 자동으로 보낸 알림(GitHub·GitLab·Jira·Slack 알림, 캘린더 알림), 소식지, 광고, 대출·채무 상담, 후기·설문 요청, 영수증·배송 안내, 학교·기관이 보낸 공지·안내(가정통신문, 신청 안내), 여러 사람에게 보낸 단체 메일
 - sum: 받는 사람이 알아야 할 핵심을 25자 이내 한국어 한 줄로. 날짜와 금액이 있으면 포함`;
 
-  const CACHE_KEY = 'hma.llmcache.v8';
+  const CACHE_KEY = 'hma.llmcache.v9';
   const store = {
     async get(key) {
       if (hasExt) return (await chrome.storage.local.get(key))[key];
@@ -50,7 +50,14 @@
       if (hasExt) return chrome.storage.local.set({ [key]: value });
       try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
     },
+    // 분류 기준이 바뀌어 캐시 버전을 올리면 예전 버전 캐시는 지운다. 지우기 버튼이 닿지 않는 분석 결과가 남지 않게 한다.
+    async prune() {
+      const old = (k) => k.startsWith('hma.llmcache.') && k !== CACHE_KEY;
+      if (hasExt) { const ks = Object.keys(await chrome.storage.local.get(null)).filter(old); if (ks.length) await chrome.storage.local.remove(ks); return; }
+      try { Object.keys(localStorage).filter(old).forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+    },
   };
+  let pruned = false;
 
   // 확장 프로그램에서는 백그라운드가 키를 읽어 호출한다. 그 밖의 환경(데모 페이지, 시험)에서는 직접 호출한다.
   async function call(body, key) {
@@ -270,6 +277,7 @@ answer에는 메일 번호를 쓰지 않는다. 메일은 보낸 사람이나 �
 
     // mails: 본문 텍스트(text)가 채워진 메일. 이미 분류한 메일은 저장해 둔 결과를 쓴다.
     async classify(mails, { key, now = new Date(), onProgress, useCache = true } = {}) {
+      if (!pruned) { pruned = true; store.prune().catch(() => {}); }
       const cache = (useCache && (await store.get(CACHE_KEY))) || {};
       const result = {};
       const todo = [];

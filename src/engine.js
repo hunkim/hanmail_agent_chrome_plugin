@@ -61,6 +61,19 @@
   const OTP_RE = /인증\s*번호|인증\s*코드|보안\s*코드|확인\s*코드|로그인\s*코드|일회용|verification code|security code|sign[- ]?in code|log[- ]?in code|code to sign in|your code is|one[- ]time|\bOTP\b|passcode/i;
   // 받는 사람이 직접 처리해야 하는 요청 알림: 캘린더 새 시간 제안, 문서·폴더 공유 요청, 문서에서 할당된 작업, 전자서명 요청.
   const TODO_RE = /proposed new time|새로운 시간을 제안|새 시간을 제안|share request|requesting access|requested access|request to edit|공유 요청|액세스 권한을 요청|액세스를 요청|편집 권한을 요청|assigned you an action item|작업 항목을 할당|작업을 할당|please docusign|review and sign|서명 요청|서명을 요청/i;
+  // 캘린더 응답 알림(수락·거절·미정·취소)은 동료 주소로 오지만 답장할 메일이 아니다.
+  const CAL_NOTE_RE = /^\s*(accepted|declined|tentatively accepted|tentative|canceled|cancelled|canceled event|cancelled event|수락함|수락됨|거절함|거절됨|미정|취소된 일정|취소됨)(\s+with note)?\s*:/i;
+  // 캘린더 초대는 참석 여부를 정해야 하니 처리할 요청으로 본다. "제목 @ 날짜" 꼴만 캘린더 초대로 본다.
+  const CAL_INVITE_RE = /^\s*(invitation|updated invitation|초대|업데이트된 초대)(\s+with note)?\s*:.*\s@\s/i;
+  const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  // 캘린더 초대 제목의 일정 날짜("@ Mon Dec 7, 2026", "@ 2026년 12월 7일"). 모르면 null.
+  const eventDate = (subject) => {
+    const s = String(subject || '').split(/\s@\s/)[1] || '';
+    let m = s.match(/\b([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(20\d{2})/);
+    if (m && MONTHS.includes(m[1].toLowerCase())) return new Date(+m[3], MONTHS.indexOf(m[1].toLowerCase()), +m[2]);
+    m = s.match(/(20\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+  };
   // 방금(10분 안에) 온 인증번호 메일에서 코드를 꺼낸다.
   function otp(mails, now = new Date()) {
     for (const m of mails.slice(0, 15)) {
@@ -168,6 +181,10 @@
   // ---------- 결제·배송 ----------
   const PAY_RE = /주문|결제|구매|영수증|receipt|order|invoice|payment|승인\s*내역/i;
   const PG_RE = /나이스|nice|이니시스|inicis|토스페이먼츠|kcp|다날|페이코|payco|카카오페이|네이버페이/i;
+  // AI가 자동 갱신 예정(renew)으로 봐도 제목에 결제 완료·영수증이라고 적힌 메일은 이미 끝난 결제다.
+  const PAID_RE = /결제\s*완료|결제가\s*완료|결제되었|결제됐|영수증|receipt|payment (was )?(successful|received|confirmed|complete)/i;
+  // 카드사·은행이 보낸 카드 승인 알림도 결제 대행사 메일처럼 가맹점 이름을 쓴다.
+  const ISSUER_RE = /카드|은행|銀行|\bbank\b|\bcard\b/i;
   const NOT_PURCHASE = /결제\s*예정|요금\s*(인상|변경)|명세서|청구서|취소|환불/;
 
   // ---------- 서비스 사전 ----------
@@ -264,6 +281,7 @@
   }
 
   // ---------- 전체 분석 ----------
+  const WEBMAIL = new Set(['gmail.com', 'googlemail.com', 'hanmail.net', 'daum.net', 'naver.com', 'kakao.com', 'nate.com', 'hotmail.com', 'outlook.com', 'live.com', 'yahoo.com', 'icloud.com', 'me.com', 'proton.me', 'protonmail.com']);
   const LABELS = Object.fromEntries(RULES.map((r) => [r.type, r.label]));
   const MONEY_TYPES = ['bill', 'renew', 'price', 'trial', 'loan'];
   const parseIso = (v) => { const [y, mo, d] = v.split('-').map(Number); return new Date(y, mo - 1, d); };
@@ -277,8 +295,26 @@
     const L = (m) => (llm && llm[m.id]) || null;
     const fullText = (m) => (m.subject || '') + ' ' + (m.text || '');
     const live = mails.filter((m) => !['SPAM', 'TRASH', 'SENT', 'DRAFT', 'MINE'].includes(m.folderId));
-    // 광고 표시는 없지만 AI가 광고로 본 메일. 보안메일은 광고로 넘기지 않는다.
-    const softAd = (m) => !isAd(m) && !!L(m) && L(m).cat === 'ad' && !SECURE_RE.test(fullText(m));
+
+    // 내 주소: 3곳 넘는 곳에서 메일을 받은 주소와 보낸메일함의 보낸 주소, 그리고 이 주소들과 아이디(@ 앞)가 같은 주소.
+    // 받는 사람이 다른 사람이고 나는 참조로만 받은 메일은 답장할 메일로 보지 않는다.
+    const one = (t) => (Array.isArray(t) ? t[0] : t) || {};
+    const lower = (v) => String(v || '').toLowerCase();
+    const fromDomains = {};
+    for (const m of live) { const a = lower(one(m.to).addr); if (a) (fromDomains[a] = fromDomains[a] || new Set()).add(rootDomain(m.from.addr)); }
+    const mine = new Set(Object.keys(fromDomains).filter((a) => fromDomains[a].size >= 3));
+    for (const m of sent) if (m.from && m.from.addr) mine.add(lower(m.from.addr));
+    const myIds = new Set([...mine].map((a) => a.split('@')[0]));
+    const toMe = (m) => { const a = lower(one(m.to).addr); return !a || !mine.size || mine.has(a) || myIds.has(a.split('@')[0]); };
+    // 보낸메일함에 그 사람에게 그 뒤로 보낸 메일이 있으면 이미 답장한 것으로 본다.
+    const answered = (m, recv) => { const a = lower(m.from.addr); return !!a && sent.some((x) => lower(one(x.to).addr) === a && parseTime(x.sendTime || x.recvTime) > recv); };
+    // 내 회사 도메인(웹메일이 아닌 내 주소의 도메인). 여기서 온 메일은 동료가 쓴 것이라 광고로 보지 않는다.
+    const orgDomains = new Set([...mine].map((a) => a.split('@')[1]).filter((d) => d && !WEBMAIL.has(d)));
+    const internal = (m) => orgDomains.has(lower(m.from.addr).split('@')[1]);
+    // 다른 기관의 메일링 리스트로 받은 메일: 받는 주소가 내 주소도, 보낸 사람 자신도, 내 회사 주소도 아니다.
+    const toList = (m) => { const a = lower(one(m.to).addr); return !!a && !toMe(m) && a !== lower(m.from.addr) && !orgDomains.has(a.split('@')[1]); };
+    // 광고 표시는 없지만 AI가 광고로 본 메일. 보안메일과 같은 회사 동료가 쓴 메일은 광고로 넘기지 않는다.
+    const softAd = (m) => !isAd(m) && !!L(m) && L(m).cat === 'ad' && !SECURE_RE.test(fullText(m)) && !internal(m);
     const softIds = new Set(live.filter(softAd).map((m) => m.id));
     const ads = live.filter((m) => isAd(m) || softIds.has(m.id));
     const rest = live.filter((m) => !isAd(m) && !softIds.has(m.id));
@@ -294,18 +330,6 @@
     const svc = new Map();
     let aiCount = 0;
 
-    // 내 주소: 3곳 넘는 곳에서 메일을 받은 주소와 보낸메일함의 보낸 주소, 그리고 이 주소들과 아이디(@ 앞)가 같은 주소.
-    // 받는 사람이 다른 사람이고 나는 참조로만 받은 메일은 답장할 메일로 보지 않는다.
-    const one = (t) => (Array.isArray(t) ? t[0] : t) || {};
-    const lower = (v) => String(v || '').toLowerCase();
-    const fromDomains = {};
-    for (const m of live) { const a = lower(one(m.to).addr); if (a) (fromDomains[a] = fromDomains[a] || new Set()).add(rootDomain(m.from.addr)); }
-    const mine = new Set(Object.keys(fromDomains).filter((a) => fromDomains[a].size >= 3));
-    for (const m of sent) if (m.from && m.from.addr) mine.add(lower(m.from.addr));
-    const myIds = new Set([...mine].map((a) => a.split('@')[0]));
-    const toMe = (m) => { const a = lower(one(m.to).addr); return !a || !mine.size || mine.has(a) || myIds.has(a.split('@')[0]); };
-    // 보낸메일함에 그 사람에게 그 뒤로 보낸 메일이 있으면 이미 답장한 것으로 본다.
-    const answered = (m, recv) => { const a = lower(m.from.addr); return !!a && sent.some((x) => lower(one(x.to).addr) === a && parseTime(x.sendTime || x.recvTime) > recv); };
 
     const touch = (m) => {
       const domain = rootDomain(m.from.addr) || (m.from.name || '알 수 없음');
@@ -330,7 +354,8 @@
       const text = fullText(m);
       const s = touch(m);
       const secure = SECURE_RE.test(text);
-      const ai = L(m);
+      const ai0 = L(m);
+      const ai = ai0 && ai0.cat === 'renew' && PAID_RE.test(m.subject || '') ? { ...ai0, cat: 'purchase', sub: true } : ai0;
       if (ai) aiCount++;
 
       // 기한
@@ -357,8 +382,8 @@
           const past = amount || (ai && ai.amount && (!ai.cur || ai.cur === 'KRW') && m.text == null ? ai.amount : null);
           if (past) { (billHist[s.name] = billHist[s.name] || []).push({ recv, amount: past }); if (now - recv < 70 * DAY) keepIds.add(m.id); }
         }
-        // 세미나·웨비나 같은 행사 홍보와 한 달 넘게 남은 신청 안내는 챙길 마감으로 보지 않는다.
-        const promo = type === 'apply' && (EVENT_RE.test(m.subject || '') || (d != null && d > 30));
+        // 세미나·웨비나 같은 행사 홍보, 한 달 넘게 남은 신청 안내, 다른 기관의 메일링 리스트로 온 신청 안내는 챙길 마감으로 보지 않는다.
+        const promo = type === 'apply' && (EVENT_RE.test(m.subject || '') || (d != null && d > 30) || toList(m));
         if (!promo && ((date && d >= -7) || (!date && fresh))) {
           keepIds.add(m.id);
           deadlines.push({
@@ -381,7 +406,7 @@
         const mo = money(ai, text, rates);
         const amount = mo ? mo.amount : pickAmount(text);
         if (amount) {
-          const viaPg = PG_RE.test(m.from.name || '') || PG_RE.test(m.from.addr || '');
+          const viaPg = PG_RE.test(m.from.name || '') || PG_RE.test(m.from.addr || '') || ISSUER_RE.test(m.from.name || '');
           const mm = /([가-힣A-Za-z0-9]+)\s*(?:\(주\))?\s*에서\s*결제/.exec(m.subject || '');
           const merchant = viaPg ? tidyName((ai && ai.merchant) || (mm && mm[1]) || s.name) : s.name;
           if (now - recv < 62 * DAY) keepIds.add(m.id);
@@ -408,9 +433,11 @@
       }
 
       // 답장 필요는 사람이 나에게 직접 보낸 최근 2주 메일만 인정한다. AI가 답장 필요라고 해도 자동 발송 메일, 참조로만 받은 메일, 이미 답장한 메일은 뺀다.
-      const isReply = ai && ai.reply && !['ad', 'newsletter', 'security', 'account', 'purchase', 'delivery'].includes(ai.cat) && (ai.cat !== 'apply' || ASK_RE.test(text)) && !isAd(m) && !isAutomated(m) && dday(recv, now) >= -14 && toMe(m) && !answered(m, recv);
-      // 처리할 요청은 캘린더·문서 서비스가 보낸 알림이어도 최근 일주일 것은 챙긴다.
-      const isTodo = !isReply && !secure && dday(recv, now) >= -7 && TODO_RE.test((m.subject || '') + ' ' + String(m.text || '').slice(0, 300));
+      const isReply = ai && ai.reply && !['ad', 'newsletter', 'security', 'account', 'purchase', 'delivery'].includes(ai.cat) && (ai.cat !== 'apply' || ASK_RE.test(text)) && !isAd(m) && !isAutomated(m) && !CAL_NOTE_RE.test(m.subject || '') && !CAL_INVITE_RE.test(m.subject || '') && dday(recv, now) >= -14 && toMe(m) && !answered(m, recv);
+      // 처리할 요청은 캘린더·문서 서비스가 보낸 알림이어도 최근 일주일 것은 챙긴다. 캘린더 초대는 일정이 지나면 뺀다.
+      const ev = CAL_INVITE_RE.test(m.subject || '') ? eventDate(m.subject) : null;
+      const invite = CAL_INVITE_RE.test(m.subject || '') && (!ev || dday(ev, now) >= 0);
+      const isTodo = !isReply && !secure && dday(recv, now) >= -7 && (invite || TODO_RE.test((m.subject || '') + ' ' + String(m.text || '').slice(0, 300)));
       if (isReply || isTodo) keepIds.add(m.id);
       if (isReply) replies.push({ id: m.id, folderId: m.folderId, sender: personName(m.from.name) || s.name, subject: m.subject, sum: ai.sum, recv });
       else if (isTodo) todos.push({ id: m.id, folderId: m.folderId, sender: personName(m.from.name) || s.name, subject: m.subject, sum: (ai && ai.sum) || '', recv });
