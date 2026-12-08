@@ -575,5 +575,12 @@
     };
   }
 
-  HMA.engine = { analyze, otp, wonAmount, money, needsBody, moneyHint, isNoise, groupKey, topicOf, groupCandidates, htmlToText, tidyText, billingPeriod, tidyName, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
+  // 원문이 한국어가 아니면(글자 대부분이 라틴 문자) 영어로 답한다. 인용된 앞선 메일보다 제목과 본문 앞부분을 본다.
+  function isEnglish(m) {
+    const t = `${m.subject || ''}\n${String(m.text || '').slice(0, 800)}`;
+    const ko = (t.match(/[가-힣]/g) || []).length, en = (t.match(/[A-Za-z]/g) || []).length;
+    return en >= 20 && ko * 8 < en;
+  }
+
+  HMA.engine = { analyze, isEnglish, otp, wonAmount, money, needsBody, moneyHint, isNoise, groupKey, topicOf, groupCandidates, htmlToText, tidyText, billingPeriod, tidyName, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
 })();

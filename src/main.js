@@ -105,7 +105,7 @@
   let noiseCache = []; // 살펴볼 메일에서 뺀 메일(저장소 알림, 묶은 알림)의 목록 정보. 묶은 함에 보여 준다.
   const saveGroups = () => { gset = new Set(groups.on.map((g) => g.key)); Promise.resolve(HMA.llm.store.set(GROUPS, groups)).catch(() => {}); };
   const slim = (m) => ({ id: m.id, folderId: m.folderId, subject: m.subject, recvTime: m.recvTime, from: m.from, labelIds: m.labelIds });
-  const findMail = (id) => mailsCache.find((x) => x.id === id) || noiseCache.find((x) => x.id === id);
+  const findMail = (id) => mailsCache.find((x) => x.id === id) || noiseCache.find((x) => x.id === id) || sentCache.find((x) => x.id === id);
   // GitHub·GitLab 저장소 알림과 따로 묶은 알림은 세지 않고 뺀다
   const notNoise = (m) => !HMA.engine.isNoise(m) && !gset.has(HMA.engine.groupKey(m));
   // 메일이 많이 오는 편지함은 살펴볼 범위(기본 500통)가 며칠 치밖에 안 된다. 그보다 오래된 두 달 치 메일은 목록(제목·보낸 곳)만 훑어
@@ -379,10 +379,10 @@
     return mail.text || '';
   }
   const noReply = (addr) => /no-?reply|donotreply|do-not-reply/i.test(addr || '');
-  function showDraft(mail, title, subject, options, note) {
+  function showDraft(mail, title, subject, options, note, quote = null) {
     const to = mail.from.addr || '';
     st.draft = {
-      title, to, toName: mail.from.name || '', subject, options, pick: 0, srcId: mail.id, srcFolder: mail.folderId,
+      title, to, toName: mail.from.name || '', subject, options, pick: 0, srcId: mail.id, srcFolder: mail.folderId, quote,
       note: note + (noReply(to) ? ' 받는 주소가 회신을 받지 않는 주소일 수 있어요.' : ''),
     };
     return putDraft(); // 따로 확인하는 단계 없이 메일쓰기 창에 바로 넣는다.
@@ -394,6 +394,16 @@
     st.draft = { title: 'Agent에게 시키기', error, needAi: true }; paintFloat();
   };
 
+  // 답장 아래에 붙일 원문 인용. 원문이 영어면 머리말도 영어로 쓴다.
+  function quoteOf(mail, text) {
+    const t = HMA.engine.parseTime(mail.recvTime), who = `${mail.from.name || ''} <${mail.from.addr || ''}>`.trim();
+    if (!t || !String(text || '').trim()) return null;
+    const p2 = (n) => String(n).padStart(2, '0'), h = t.getHours() % 12 || 12, am = t.getHours() < 12;
+    const head = HMA.engine.isEnglish({ subject: mail.subject, text })
+      ? `On ${t.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} at ${h}:${p2(t.getMinutes())} ${am ? 'AM' : 'PM'}, ${who} wrote:`
+      : `${t.getFullYear()}년 ${t.getMonth() + 1}월 ${t.getDate()}일 (${'일월화수목금토'[t.getDay()]}) ${am ? '오전' : '오후'} ${h}:${p2(t.getMinutes())}, ${who}님이 작성:`;
+    return { head, text: String(text).trim().slice(0, 20000) };
+  }
   async function draftReply(id) {
     const mail = findMail(id);
     if (!mail) return;
@@ -401,10 +411,12 @@
     const note = '답장을 미리 써 뒀어요. 어떻게 답할지 고르고, 고쳐 쓴 다음 메일쓰기 창에 넣으세요.';
     try {
       let options;
-      if (st.aiOn) options = await HMA.llm.reply({ ...mail, text: await textOf(mail) }, { key: st.cfg.key });
+      const text = await textOf(mail);
+      if (st.aiOn) options = await HMA.llm.reply({ ...mail, text }, { key: st.cfg.key });
       else if (st.mode === 'sample' && HMA.sampleDrafts) options = HMA.sampleDrafts.reply(mail);
       else return needAi('답장 초안을 쓰려면');
-      showDraft(mail, '답장 초안', 'RE: ' + (mail.subject || ''), options, note);
+      const subj = mail.subject || '';
+      showDraft(mail, '답장 초안', /^\s*(re|답장)\s*:/i.test(subj) ? subj : 'RE: ' + subj, options, note, quoteOf(mail, text));
     } catch (e) { st.draft = { title: '답장 초안', error: '답장을 쓰지 못했어요. ' + (e.message || '') }; paintFloat(); }
   }
 
@@ -509,7 +521,7 @@
   async function putDraft() {
     const d = st.draft;
     if (!d || !d.options) return;
-    const payload = { to: d.to, toName: d.toName, subject: d.subject, body: d.options[d.pick].body };
+    const payload = { to: d.to, toName: d.toName, subject: d.subject, body: d.options[d.pick].body, quote: d.quote };
     const more = d.options.length > 1;
     if (st.mode === 'sample') {
       st.composeMock = payload; d.placed = true; st.pop = more ? 'ask' : null;

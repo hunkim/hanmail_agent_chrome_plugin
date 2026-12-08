@@ -24,9 +24,13 @@
     const f = document.querySelector('iframe[name="tx_canvas_wysiwyg"]');
     return f && f.contentDocument && f.contentDocument.body && f.contentDocument.body.isContentEditable ? f : null;
   };
+  const paras = (t) => String(t || '').split('\n').map((l) => `<p>${l ? escHtml(l) : '<br>'}</p>`).join('');
+  // 답장이면 초안 아래에 원문을 인용해 붙인다. quote: {head: "…님이 작성:", text: 원문}
+  let lastQuote = null;
   function writeBody(frame, body) {
     const doc = frame.contentDocument;
-    doc.body.innerHTML = String(body || '').split('\n').map((l) => `<p>${l ? escHtml(l) : '<br>'}</p>`).join('');
+    const q = lastQuote;
+    doc.body.innerHTML = paras(body) + (q ? `<p><br></p><p>${escHtml(q.head)}</p><blockquote style="margin:0 0 0 6px;padding-left:10px;border-left:2px solid #ccc;color:#555">${paras(q.text)}</blockquote>` : '');
     doc.body.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
@@ -39,7 +43,8 @@
       return true;
     },
     // 다 채웠으면 true, 메일쓰기 창을 찾지 못했거나 일부만 채웠으면 false를 돌려준다.
-    async open({ to, subject, body }) {
+    async open({ to, subject, body, quote }) {
+      lastQuote = quote || null;
       try {
         if (!document.querySelector('#mailSubject')) {
           const btn = document.querySelector('.btn_comm.btn_write');
