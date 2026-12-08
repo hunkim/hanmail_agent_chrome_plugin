@@ -50,7 +50,12 @@
     b.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  // Agent가 초안을 넣은 메일쓰기 창에는 어느 메일의 초안인지 표시해 둔다.
+  const mark = (tag) => { const s = document.querySelector('#mailSubject'); if (s && tag != null) s.dataset.hma = String(tag); };
+
   HMA.compose = {
+    // 열려 있는 메일쓰기 창이 누구 것인지: 없으면 null, Agent가 초안을 넣은 창이면 그때의 표시, 사용자가 연 창이면 ''.
+    owner() { const s = document.querySelector('#mailSubject'); return s ? s.dataset.hma || '' : null; },
     // 열려 있는 메일쓰기 창의 본문만 바꾼다. 답장 창이면 초안 부분만 바꾼다.
     setBody(body) {
       const frame = findFrame();
@@ -76,25 +81,30 @@
     },
     // 지금 보고 있는 메일에서 다음 메일의 [답장]을 눌러 답장 창을 열고 초안을 넣는다.
     // 받는사람, 원문 인용, 대화로 이어지는 메일 머리글은 다음 메일이 채운다.
-    async reply({ subject, body }) {
+    // 그 메일의 답장 창이 이미 열려 있으면 다시 열지 않고 거기에 넣는다.
+    async reply({ subject, body, tag }) {
       try {
         lastQuote = null;
-        const btn = await waitFor(() => document.querySelector('button.btn_reply'), 8000);
-        if (!btn) return false;
-        btn.click();
-        const frame = await waitFor(findFrame, 8000);
+        let frame = /[?&]composer/.test(location.search) ? findFrame() : null;
+        if (!frame) {
+          const btn = await waitFor(() => document.querySelector('button.btn_reply'), 8000);
+          if (!btn) return false;
+          btn.click();
+          frame = await waitFor(findFrame, 8000);
+        }
         if (!frame) return false;
         await waitFor(() => frame.contentDocument.body.querySelector('blockquote'), 1500); // 원문이 들어올 때까지 잠깐 기다린다
         const subj = document.querySelector('#mailSubject');
         if (subj && subject) setValue(subj, subject);
         placeReply(frame.contentDocument, body);
+        mark(tag);
         return true;
       } catch (e) {
         return false;
       }
     },
     // 다 채웠으면 true, 메일쓰기 창을 찾지 못했거나 일부만 채웠으면 false를 돌려준다.
-    async open({ to, subject, body, quote }) {
+    async open({ to, subject, body, quote, tag }) {
       lastQuote = quote || null;
       try {
         if (!document.querySelector('#mailSubject')) {
@@ -106,7 +116,9 @@
         if (!subj) return false;
         let ok = true;
         const toEl = document.querySelector('#toTextarea');
-        if (toEl && to) {
+        // 같은 창에 다시 넣을 때 받는사람이 두 번 들어가지 않게 한다.
+        const has = toEl && to && [...toEl.parentElement.querySelectorAll('.box_address')].some((e) => e.textContent.toLowerCase().includes(String(to).toLowerCase()));
+        if (has) { /* 이미 들어 있다 */ } else if (toEl && to) {
           toEl.focus();
           setValue(toEl, to);
           toEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
@@ -116,6 +128,7 @@
         const frame = await waitFor(findFrame);
         if (!frame) return false;
         writeBody(frame, body);
+        mark(tag);
         return ok;
       } catch (e) {
         return false;

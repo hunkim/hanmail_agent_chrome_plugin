@@ -585,10 +585,13 @@
     st.pop = 'ask'; st.draft = { title, loading: '확인 메일을 쓰는 중이에요' }; paintFloat();
     const when = `${w.sent.getMonth() + 1}월 ${w.sent.getDate()}일`;
     let body = `안녕하세요.\n\n${when}에 보내 드린 메일("${w.subject || ''}") 관련해 확인차 다시 연락드립니다. 편하실 때 회신 부탁드립니다.\n\n감사합니다.`;
+    let quote = null;
     try {
-      if (st.aiOn) body = await HMA.llm.nudge({ ...src, to: w.to, text: await textOf(src) }, w.days, { key: st.cfg.key });
+      const text = await textOf(src);
+      if (src.from) quote = quoteOf(src, text); // 내가 보낸 원문을 아래에 붙인다
+      if (st.aiOn) body = await HMA.llm.nudge({ ...src, to: w.to, text }, w.days, { key: st.cfg.key });
     } catch (e) { /* AI가 실패하면 기본 문구를 쓴다 */ }
-    showDraft({ id, folderId: 'SENT', from: { name: w.to.name, addr: w.to.addr } }, title, /^re\s*:/i.test(w.subject || '') ? w.subject : 'RE: ' + (w.subject || ''), [{ label: '확인', body }], '');
+    showDraft({ id, folderId: 'SENT', from: { name: w.to.name, addr: w.to.addr } }, title, /^re\s*:/i.test(w.subject || '') ? w.subject : 'RE: ' + (w.subject || ''), [{ label: '확인', body }], '', { quote });
   }
 
   // 마감·예약 날짜를 캘린더 파일(.ics)로 내려받는다. 어느 캘린더 앱에서나 열 수 있다.
@@ -668,8 +671,10 @@
       }
       if (r.unsupported) return say(r.answer || '메일을 찾거나, 편지함에 대해 묻거나, 메일을 써 달라고 시킬 수 있어요. 보내기·지우기는 직접 해 주세요.');
       if (r.notFound) return say('관련된 메일을 찾지 못했어요. 보낸 곳이나 날짜를 넣어서 다시 시켜 보세요.');
-      turn.a = '메일을 써서 메일쓰기 창에 넣었어요.';
-      showDraft(r.mail, 'Agent가 쓴 메일', r.subject, [{ label: '초안', body: r.body }], '');
+      // 근거 메일에 대한 답장으로 쓴다. 원문 인용과 대화 묶음이 남고, 제목도 그 메일을 따른다.
+      turn.a = '답장으로 메일을 썼어요.';
+      const subj = r.mail.subject || '';
+      showDraft(r.mail, 'Agent가 쓴 메일', /^\s*(re|답장)\s*:/i.test(subj) ? subj : 'RE: ' + subj, [{ label: '초안', body: r.body }], '', { quote: quoteOf(r.mail, await textOf(r.mail)), reply: true });
     } catch (e) { say('시킨 일을 하지 못했어요. ' + (e.message || '')); }
   }
 
@@ -677,15 +682,25 @@
   async function putDraft() {
     const d = st.draft;
     if (!d || !d.options) return;
-    const payload = { to: d.to, toName: d.toName, subject: d.subject, body: d.options[d.pick].body, quote: d.quote };
+    const payload = { to: d.to, toName: d.toName, subject: d.subject, body: d.options[d.pick].body, quote: d.quote, tag: d.srcId };
     const more = d.options.length > 1;
     if (st.mode === 'sample') {
       st.composeMock = payload; d.placed = true; st.pop = null;
       if (!more) st.draft = null; // 답이 여러 개면 메일쓰기 화면의 답장 후보에서 바꿀 수 있게 남겨 둔다
       return openTab('compose');
     }
+    // 쓰고 있는 메일쓰기 창은 덮어쓰지 않는다. 이 초안을 넣었던 창이거나, 답장할 그 메일의 답장 창일 때만 넣는다.
+    const own = HMA.compose.owner(), here = location.pathname.includes('/' + encodeURIComponent(d.srcId));
+    const subjEl = document.querySelector('#mailSubject');
+    const sameReply = d.reply && own != null && here && /[?&]composer/.test(location.search) && /^\s*re\s*:/i.test((subjEl && subjEl.value) || '');
+    if (own != null && own !== String(d.srcId) && !sameReply) {
+      d.placed = false;
+      d.note = '쓰고 있는 메일이 있어서 넣지 않았어요. 그 메일을 보내거나 닫은 다음 [메일쓰기 창에 넣기]를 눌러 주세요.';
+      st.pop = 'ask'; paintFloat();
+      return;
+    }
     // 답장은 그 메일을 열고 다음 메일의 [답장]을 눌러 쓴다. 다른 메일을 보고 있으면 그 메일로 옮겨 간 뒤 이어서 넣는다.
-    if (d.reply && !location.pathname.includes('/' + encodeURIComponent(d.srcId))) {
+    if (d.reply && !here) {
       try { sessionStorage.setItem(PENDING, JSON.stringify({ at: Date.now(), draft: d })); } catch (e) { d.reply = false; return putDraft(); }
       toast('답장할 메일을 여는 중이에요');
       location.assign(`https://mail.daum.net/top/${encodeURIComponent(d.srcFolder || 'INBOX')}/${encodeURIComponent(d.srcId)}`);
@@ -698,7 +713,7 @@
       // 쓴 답들은 답장 창 위의 답장 후보로 넘긴다. 거기서 다른 답으로 바꿀 수 있다.
       const h = helpOf(d.srcId, d.srcFolder);
       h.replies = d.options; h.pick = d.pick;
-      ok = inline = await HMA.compose.reply({ subject: d.subject, body: payload.body });
+      ok = inline = await HMA.compose.reply({ subject: d.subject, body: payload.body, tag: d.srcId });
       if (!ok) { d.reply = false; ok = await HMA.compose.open(payload); } // [답장]을 못 찾으면 새 메일로 쓰고 원문을 인용해 붙인다
     } else ok = await HMA.compose.open(payload);
     if (ok) {

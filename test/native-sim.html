@@ -1,12 +1,12 @@
 <!doctype html>
 <!-- 다음 메일의 읽기 화면과 빠른 답장 칸을 흉내 내서 "연 메일 돕기"(요약, 다음 행동, 답장 후보)를 시험한다.
      API와 AI는 가짜다. 실행: python3 -m http.server 8765 --directory extension 후
-     http://localhost:8765/test/native-sim.html#M2  (# 뒤는 열 메일 id. M1 답장할 메일, M2 긴 청구서, M3 광고, M4 내 메일함에 모으는 곳, M5 짧은 메일) -->
+     http://localhost:8765/test/native-sim.html#M2  (# 뒤는 열 메일 id. M1 답장할 메일, M2 긴 청구서, M3 광고, M4 내 메일함에 모으는 곳, M5 짧은 메일, M6 영어 메일) -->
 <meta charset="utf-8">
 <title>native sim</title>
 <body style="margin:0;font:14px/1.5 sans-serif">
 <div class="doc-header" style="height:60px;border-bottom:1px solid #eee"></div>
-<nav class="doc-gnb" style="position:fixed;left:0;top:60px;width:240px"><div class="snb_mail"><div class="menu_group">받은메일함</div></div></nav>
+<nav class="doc-gnb" style="position:fixed;left:0;top:60px;width:240px"><div class="snb_mail"><button class="btn_comm btn_write" onclick="SIM.write()">메일쓰기</button><div class="menu_group">받은메일함</div></div></nav>
 <article id="mainContent" style="margin-left:260px;padding:20px;max-width:960px">
   <div id="mailViewer" class="view_area">
     <div class="mail_head"><div id="mailToolbar"><button class="btn_toolbar btn_reply" onclick="SIM.compose()">답장</button></div></div>
@@ -17,6 +17,7 @@
     </div>
     <div class="reply_fast"><div class="quick_reply"><div class="box_reply" onclick="SIM.quick()" style="border:1px solid #e6e6e6;padding:14px;color:#999;cursor:pointer">빠른 답장을 하시려면 여기를 클릭해주세요.</div></div></div>
   </div>
+  <div id="composer"></div>
   <pre id="log" style="font-size:12px;color:#777"></pre>
 </article>
 <script>
@@ -36,6 +37,7 @@
   add('M4a', 40, 'F_1', '학교 알리미', 'notice@school.example', '11월 급식 안내', '<p>11월 급식</p>');
   add('M4b', 70, 'F_1', '학교 알리미', 'notice@school.example', '10월 급식 안내', '<p>10월 급식</p>');
   add('M5', 11, 'INBOX', '이수진', 'sujin@example.com', '확인했습니다', '<p>네, 확인했습니다. 감사합니다.</p>');
+  add('M6', 13, 'INBOX', 'Acme VPN', 'support@acmevpn.example', 'Your refund has been processed', '<p>Hi there,</p><p>We have processed the refund for your Acme VPN subscription. It can take up to 5 business days for the refund to appear on your account.</p><p>Thanks,<br>Acme VPN Support</p>');
   const calls = { list: 0, mail: 0, move: [], reply: 0, summary: 0, log: [] };
   const $ = (id) => document.getElementById(id);
   const quickBox = () => document.querySelector('.reply_fast');
@@ -45,8 +47,29 @@
     show(id) {
       const m = box.find((x) => x.id === id);
       history.replaceState(null, '', `/top/${m.folderId}/${m.id}/`);
+      $('composer').innerHTML = ''; $('mailViewer').style.display = '';
       $('v-subject').textContent = m.subject; $('v-from').textContent = `${m.from.name} <${m.from.addr}>`; $('v-body').innerHTML = m.html;
       quickBox().innerHTML = '<div class="quick_reply"><div class="box_reply" onclick="SIM.quick()" style="border:1px solid #e6e6e6;padding:14px;color:#999;cursor:pointer">빠른 답장을 하시려면 여기를 클릭해주세요.</div></div>';
+    },
+    // 다음 메일의 메일쓰기 창과 같은 구조. m이 있으면 그 메일의 답장 창(받는사람, RE: 제목, 원본 인용이 들어 있다).
+    editor(m) {
+      $('mailViewer').style.display = 'none';
+      $('composer').innerHTML = `<div class="cont_write"><div class="wrap_composer"><dl class="info_write"><dd class="desc_from"><div class="desc_write"><div class="address_info">${m ? `<div class="box_address"><em class="txt_address">${m.from.addr}</em><a class="btn_del">x</a></div>` : ''}<textarea id="toTextarea" class="tf_address"></textarea></div></div></dd><dd class="desc_subject"><input id="mailSubject" class="tf_subject" style="width:90%"></dd></dl><div class="wrap_editor"><iframe name="tx_canvas_wysiwyg" style="width:100%;height:260px;border:1px solid #ddd"></iframe></div></div></div>`;
+      $('mailSubject').value = m ? 'RE: ' + m.subject : '';
+      // 받는사람 칸에서 Enter를 누르면 주소가 칩으로 바뀐다
+      $('toTextarea').addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !e.target.value.trim()) return; e.target.insertAdjacentHTML('beforebegin', `<div class="box_address"><em class="txt_address">${e.target.value.trim()}</em><a class="btn_del">x</a></div>`); e.target.value = ''; });
+      const d = document.querySelector('iframe[name="tx_canvas_wysiwyg"]').contentDocument;
+      d.body.contentEditable = 'true';
+      d.body.innerHTML = m ? `<div><br></div><span>-------- 원본 메일 --------</span><blockquote>${m.html}</blockquote><p><br></p>` : '<p><br></p>';
+    },
+    compose() { const id = location.pathname.split('/')[3]; history.replaceState(null, '', location.pathname + '?composer'); SIM.editor(box.find((x) => x.id === id)); },
+    write() { history.replaceState(null, '', '/top/INBOX?composer'); SIM.editor(null); },
+    // 메일쓰기 창에 지금 들어 있는 것
+    state() {
+      const f = document.querySelector('iframe[name="tx_canvas_wysiwyg"]');
+      if (!f) return null;
+      const b = f.contentDocument.body, q = b.querySelector('blockquote'), dr = b.querySelector('[data-hma="draft"]');
+      return { to: [...document.querySelectorAll('.address_info .box_address')].map((e) => e.textContent.replace(/x$/, '')), subject: $('mailSubject').value, draft: dr ? dr.innerText.trim() : null, quote: q ? q.innerText.trim().slice(0, 40) : null, text: b.innerText.trim().slice(0, 80), url: location.pathname + location.search };
     },
     // 다음 메일의 빠른 답장 칸과 같은 구조
     quick() {
@@ -92,6 +115,7 @@
     group: async () => ({}),
     classify: async (mails) => ({ result: Object.fromEntries(mails.filter((m) => m.id === 'M1').map((m) => [m.id, { cat: 'none', reply: true, sum: '모임 장소를 물어봐요' }])), failed: 0 }),
     reply: async () => { calls.reply++; return wait([{ label: '강남이 좋아요', body: '지훈아, 나는 강남이 편해.\n\n예약 고마워!' }, { label: '합정이 좋아요', body: '지훈아, 나는 합정이 편해.\n\n예약 고마워!' }, { label: '어디든 좋아요', body: '지훈아, 나는 어디든 괜찮아.' }]); },
+    command: async (text, mails) => wait({ kind: 'write', mail: mails.find((m) => m.id === 'M6'), body: 'Hi Acme VPN,\n\nThanks for processing the refund. Could you confirm once it has been issued?\n\nBest,' }),
     summary: async () => { calls.summary++; return wait(['KT가 12월 통신요금 67,430원을 청구했어요.', '납부 기한까지 자동이체 계좌에서 출금돼요.']); },
   });
 </script>

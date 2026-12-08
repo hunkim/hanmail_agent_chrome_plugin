@@ -253,12 +253,12 @@ answer에는 메일 번호를 쓰지 않는다. 메일은 보낸 사람이나 �
       if (!mail) return { notFound: true };
       const body = await getText(mail);
       const j = await askJson(`사용자 요청: ${JSON.stringify(q)}
-아래 메일을 보낸 곳에 보낼 메일을 사용자를 대신해 쓴다. 제목에도 어떤 건인지(서비스 이름, 주문번호나 날짜) 드러나게 쓴다.
-형식: {"subject":"제목","body":"본문"}
+아래 메일에 답장으로 보낼 메일을 사용자를 대신해 쓴다. 원문은 답장 아래에 그대로 붙으므로 원문 내용을 되풀이하지 않는다. 원문에 없는 날짜·금액·번호는 지어내지 않는다.
+형식: {"body":"본문"}${isEnglish({ ...mail, text: body }) ? EN_RULE.replace(' label만 한국어로 쓴다.', ' 사용자 요청이 한국어여도 본문은 영어로 쓴다.') : ''}
 근거 메일: ${JSON.stringify(mailView({ ...mail, text: body }, 1500))}`, key);
-      const subject = str(j.subject, 120), draft = paragraphs(j.body);
+      const draft = paragraphs(j.body);
       if (!draft) throw new Error('메일 초안을 만들지 못했어요');
-      return { kind: 'write', mail, subject: subject || 'RE: ' + (mail.subject || ''), body: draft };
+      return { kind: 'write', mail, body: draft };
     },
 
     // 자주 오는 메일 묶음마다, 받은메일함에서 떼어 한곳에 모아 둘 만한 알림인지 판단하고 함 이름을 짓는다.
