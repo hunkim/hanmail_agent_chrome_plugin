@@ -249,10 +249,10 @@ a{color:#1e6fd9;text-decoration:none}
     if (d.subs.length) {
       // 구독으로 본 바로 그 결제·갱신 메일을 연다. 해지·관리 페이지를 아는 곳만 단추를 둔다.
       h += sec('돈이 나가는 구독') + d.subs.map((s) => {
-        const sm = s.subMail || { id: s.sampleId, folderId: s.sampleFolder, subject: s.sampleSubject, sum: s.sampleSum, at: s.last };
+        const sm = s.mail;
         const sum = [esc(sm.sum || ''), s.monthly ? '' : '금액은 메일에서 찾지 못했어요'].filter(Boolean).join(' · ');
-        return line(sm, cols(s.subName || s.name, '', sm.subject, sum, s.monthly ? '월 ' + (s.monthlyFx ? '약 ' : '') + won(s.monthly) : '', sm.at, { gap: !!(s.manage && s.monthly), amtTitle: s.monthlyFx ? '외화 결제를 오늘 환율로 환산' : '' }),
-          { act: s.manage ? `<a class="act${s.monthly ? ' l' : ''}" href="${esc(s.manage)}" target="_blank" rel="noopener noreferrer" title="${esc(s.subName || s.name)} 구독 관리 페이지를 새 탭으로 열어요">해지·관리 ›</a>` : '' });
+        return line(sm, cols(s.label, '', sm.subject, sum, s.monthly ? '월 ' + (s.monthlyFx ? '약 ' : '') + won(s.monthly) : '', sm.at, { gap: !!(s.manage && s.monthly), amtTitle: s.monthlyFx ? '외화 결제를 오늘 환율로 환산' : '' }),
+          { act: s.manage ? `<a class="act${s.monthly ? ' l' : ''}" href="${esc(s.manage)}" target="_blank" rel="noopener noreferrer" title="${esc(s.label)} 구독 관리 페이지를 새 탭으로 열어요">해지·관리 ›</a>` : '' });
       }).join('');
     }
     const kinds = [['bill', '정기 납부·금융'], ['pay', '쇼핑·결제'], ['account', '가입·알림'], ['ad', '광고만 오는 곳']];
@@ -262,7 +262,7 @@ a{color:#1e6fd9;text-decoration:none}
       if (!xs.length) continue;
       const open = st.subOpen === k;
       h += `<button type="button" class="row go pad" data-act="sub-open" data-k="${k}" aria-expanded="${open}"><span class="sj" style="color:#111">${t}</span><span class="dt">${xs.length}곳 ${open ? '⌃' : '⌄'}</span></button>`;
-      if (open) h += xs.map((s) => line({ id: s.sampleId, folderId: s.sampleFolder }, cols(s.name, '', s.sampleSubject, [esc(s.sampleSum || ''), s.count > 1 ? `외 ${s.count - 1}통` : ''].filter(Boolean).join(' · '), null, s.last))).join('');
+      if (open) h += xs.map((s) => line(s.mail, cols(s.label, '', s.mail.subject, [esc(s.mail.sum || ''), s.mail.n > 1 ? `외 ${s.mail.n - 1}통` : ''].filter(Boolean).join(' · '), null, s.mail.at))).join('');
     }
     return h;
   }

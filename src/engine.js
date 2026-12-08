@@ -29,7 +29,8 @@
 
   function rootDomain(addr) {
     const d = (String(addr || '').split('@')[1] || '').toLowerCase();
-    const n = /\.(co|or|ne|go|ac|re|pe)\.kr$/.test(d) ? 3 : 2;
+    // co.kr, edu.cn, co.jp처럼 끝 두 마디가 공용인 주소는 세 마디까지 봐야 기관이 갈린다.
+    const n = /\.(com?|org|net|edu|gov|ac|or|ne|go|re|pe)\.[a-z]{2}$/.test(d) ? 3 : 2;
     return d.split('.').slice(-n).join('.');
   }
 
@@ -392,22 +393,29 @@
       if (!svc.has(domain)) {
         const brand = BRANDS.find((b) => b.re.test(domain));
         svc.set(domain, {
-          domain, name: brand ? brand.name : (tidyName(m.from.name) || domain), manage: brand ? brand.manage : null,
+          domain, name: brand ? brand.name : (tidyName(m.from.name) || domain), manage: brand ? brand.manage : null, brand: !!brand, ev: {},
           knownSub: !!(brand && brand.sub), count: 0, adCount: 0, last: new Date(0), kinds: new Set(), monthly: null, sampleId: m.id, sampleFolder: m.folderId,
         });
       }
       const s = svc.get(domain);
       s.count++;
       const t = parseTime(m.recvTime);
-      if (t > s.last) { s.last = t; s.sampleId = m.id; s.sampleFolder = m.folderId; s.sampleSubject = cleanSubject(m.subject); s.sampleSum = (L(m) && !SECURE_RE.test(fullText(m)) && L(m).sum) || ''; }
+      if (t > s.last) { s.last = t; s.sampleId = m.id; s.sampleFolder = m.folderId; s.sampleFrom = tidyName(m.from.name); s.sampleSubject = cleanSubject(m.subject); s.sampleSum = (L(m) && !SECURE_RE.test(fullText(m)) && L(m).sum) || ''; }
       return s;
     };
 
-    // 구독으로 본 근거 메일(결제·갱신 안내)을 기억한다. 같은 곳에서 온 다른 메일(사람이 보낸 메일 등)이 구독 줄에 나오지 않게 한다.
+    // 한 도메인에서도 여러 사람·부서가 메일을 보낸다. 줄에 보여 줄 이름은 이름을 아는 서비스가 아니면 그 메일을 보낸 이름을 쓴다.
+    const who = (s, m) => (s.brand ? s.name : (tidyName(m.from.name) || s.name));
+    // 서비스를 구독·납부·결제로 본 근거 메일을 종류마다 기억한다. 연결된 곳 목록에는 같은 곳에서 온 다른 메일이 아니라 이 메일을 보여 준다.
+    const mark = (s, kind, m, recv, sum) => {
+      s.kinds.add(kind);
+      const e = s.ev[kind], n = (e ? e.n : 0) + 1;
+      if (!e || recv >= e.at) s.ev[kind] = { id: m.id, folderId: m.folderId, subject: cleanSubject(m.subject), sum: sum || '', at: recv, from: tidyName(m.from.name), n };
+      else e.n = n;
+    };
     const markSub = (s, m, recv, amount, fx, sum) => {
-      s.kinds.add('sub'); keepIds.add(m.id);
-      const newer = !s.subMail || recv >= s.subMail.at;
-      if (newer) s.subMail = { id: m.id, folderId: m.folderId, subject: cleanSubject(m.subject), sum: sum || '', at: recv, from: tidyName(m.from.name) };
+      const newer = !s.ev.sub || recv >= s.ev.sub.at;
+      mark(s, 'sub', m, recv, sum); keepIds.add(m.id);
       if (amount && (newer || !s.monthly)) { s.monthly = amount; s.monthlyFx = !!fx; }
     };
 
@@ -451,11 +459,11 @@
         if (!promo && ((date && d >= -7) || (!date && fresh))) {
           keepIds.add(m.id);
           deadlines.push({
-            id: m.id, folderId: m.folderId, type, label: LABELS[type], sender: s.name, subject: m.subject,
+            id: m.id, folderId: m.folderId, type, label: LABELS[type], sender: who(s, m), svc: s.name, subject: m.subject,
             date, dday: d, amount, fx, secure, recv, sum: ai && !secure ? ai.sum : '', ai: !!ai,
           });
         }
-        if (type === 'bill' || type === 'loan') s.kinds.add('bill');
+        if (type === 'bill' || type === 'loan') mark(s, 'bill', m, recv, ai && !secure ? ai.sum : '');
         if (type === 'renew' || type === 'price' || type === 'trial') markSub(s, m, recv, amount, fx, ai && !secure ? ai.sum : '');
       }
 
@@ -470,10 +478,10 @@
           const card = !pg && ISSUER_RE.test(m.from.name || '');
           const viaPg = pg || card;
           const mm = /([가-힣A-Za-z0-9]+)\s*(?:\(주\))?\s*에서\s*결제/.exec(m.subject || '');
-          const merchant = viaPg ? tidyName((ai && ai.merchant) || (mm && mm[1]) || s.name) : s.name;
+          const merchant = viaPg ? tidyName((ai && ai.merchant) || (mm && mm[1]) || s.name) : who(s, m);
           if (now - recv < 62 * DAY) keepIds.add(m.id);
           purchases.push({ id: m.id, folderId: m.folderId, merchant, amount, fx: (mo && mo.fx) || '', time: recv, viaPg, card, subject: m.subject, sum: ai ? ai.sum : '' });
-          s.kinds.add('pay');
+          mark(s, 'pay', m, recv, ai ? ai.sum : '');
           if ((ai ? ai.sub : SUB_RE.test(text.slice(0, 400))) || s.knownSub || billingPeriod(text)) markSub(s, m, recv, amount, mo && mo.fx, ai ? ai.sum : '');
         }
       }
@@ -486,11 +494,11 @@
           const until = new Date(recv.getFullYear(), recv.getMonth(), recv.getDate() + 7);
           if (dday(until, now) >= 0) {
             keepIds.add(m.id);
-            deadlines.push({ id: m.id, folderId: m.folderId, type: 'return', label: '반품 기한', sender: s.name, subject: m.subject, date: until, dday: dday(until, now), amount: null, fx: '', secure: false, recv, sum: '받은 날부터 7일까지 반품할 수 있어요(판매처마다 다를 수 있어요)', ai: false });
+            deadlines.push({ id: m.id, folderId: m.folderId, type: 'return', label: '반품 기한', sender: who(s, m), svc: s.name, subject: m.subject, date: until, dday: dday(until, now), amount: null, fx: '', secure: false, recv, sum: '받은 날부터 7일까지 반품할 수 있어요(판매처마다 다를 수 있어요)', ai: false });
           }
         } else if (arrive ? (dday(arrive, now) >= 0 && dday(arrive, now) <= 10) : (shipMail && now - recv < 5 * DAY)) {
           keepIds.add(m.id);
-          deliveries.push({ id: m.id, folderId: m.folderId, merchant: s.name, date: arrive, dday: arrive ? dday(arrive, now) : null, subject: m.subject, recv });
+          deliveries.push({ id: m.id, folderId: m.folderId, merchant: who(s, m), svc: s.name, date: arrive, dday: arrive ? dday(arrive, now) : null, subject: m.subject, recv });
         }
       }
 
@@ -505,7 +513,7 @@
       if (isReply || isTodo) keepIds.add(m.id);
       if (isReply) replies.push({ id: m.id, folderId: m.folderId, sender: personName(m.from.name) || s.name, subject: m.subject, sum: ai.sum, recv });
       else if (isTodo) todos.push({ id: m.id, folderId: m.folderId, sender: personName(m.from.name) || s.name, subject: m.subject, sum: (ai && ai.sum) || '', recv });
-      if (ai && ai.sub && !secure) s.kinds.add('sub');
+      if (ai && ai.sub && !secure && !s.ev.sub) mark(s, 'sub', m, recv, ai.sum);
       if (SIGNUP_RE.test(m.subject || '')) s.kinds.add('account');
       if (!s.kinds.size) s.kinds.add('account');
     }
@@ -533,7 +541,7 @@
     // 청구 금액이 지난번보다 15% 넘게(3,000원 이상) 올랐으면 표시한다.
     for (const d of deadlines) {
       if (d.type !== 'bill' || !d.amount) continue;
-      const prev = (billHist[d.sender] || []).filter((h) => d.recv - h.recv > 20 * DAY).sort((a, b) => b.recv - a.recv)[0];
+      const prev = (billHist[d.svc] || []).filter((h) => d.recv - h.recv > 20 * DAY).sort((a, b) => b.recv - a.recv)[0];
       if (prev && d.amount - prev.amount >= 3000 && d.amount >= prev.amount * 1.15) d.delta = d.amount - prev.amount;
     }
 
@@ -557,11 +565,11 @@
 
     const services = [...svc.values()].map((s) => {
       const kind = s.kinds.has('sub') ? 'sub' : s.kinds.has('bill') ? 'bill' : s.kinds.has('pay') ? 'pay' : (s.kinds.has('account') ? 'account' : 'ad');
-      // 이름을 아는 서비스가 아니면 구독 줄에는 결제 메일을 보낸 이름을 쓴다.
-      const brand = BRANDS.some((b) => b.re.test(s.domain));
-      return { ...s, kind, kinds: [...s.kinds], subName: !brand && s.subMail && s.subMail.from ? s.subMail.from : s.name };
+      // 줄에 보여 줄 메일: 그 종류로 본 근거 메일. 근거가 따로 없는 가입·알림·광고는 가장 최근 메일.
+      const mail = s.ev[kind] || { id: s.sampleId, folderId: s.sampleFolder, subject: s.sampleSubject, sum: s.sampleSum, at: s.last, from: s.sampleFrom, n: s.count };
+      return { ...s, kind, kinds: [...s.kinds], mail, label: s.brand ? s.name : (mail.from || s.name) };
     }).filter((s) => !(PG_RE.test(s.name) || PG_RE.test(s.domain)) || s.kind === 'sub' || /naver|kakao/.test(s.domain))
-      .sort((a, b) => b.last - a.last);
+      .sort((a, b) => b.mail.at - a.mail.at);
 
     const campaigns = clusterAds(ads, softIds);
     return {
@@ -572,7 +580,7 @@
       subs: services.filter((s) => s.kind === 'sub'),
       subMonthly: services.filter((s) => s.kind === 'sub' && s.monthly).reduce((a, s) => a + s.monthly, 0),
       purchases: recentItems, monthTotal: monthItems.reduce((a, p) => a + p.amount, 0), monthCount: monthItems.length,
-      deliveries: deliveries.filter((x) => !(deliveredAt[x.merchant] && deliveredAt[x.merchant] > (x.recv || 0))).sort((a, b) => (a.date || a.recv) - (b.date || b.recv)).slice(0, 8),
+      deliveries: deliveries.filter((x) => !(deliveredAt[x.svc] && deliveredAt[x.svc] > (x.recv || 0))).sort((a, b) => (a.date || a.recv) - (b.date || b.recv)).slice(0, 8),
       waiting: waiting.slice(0, 5),
       replies: replies.sort((a, b) => b.recv - a.recv).slice(0, 7),
       todos: todos.sort((a, b) => b.recv - a.recv).slice(0, 5),

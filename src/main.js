@@ -328,7 +328,7 @@
     if (st.mode === 'sample') { toast('샘플 화면이라 다음 메일로 이동하지 않아요'); return; }
     const item = st.data && st.data.deadlines.find((x) => x.id === id);
     if (item) {
-      const svc = st.data.services.find((s) => s.name === item.sender);
+      const svc = st.data.services.find((s) => s.name === (item.svc || item.sender));
       try { sessionStorage.setItem(READING, JSON.stringify({ ...item, manage: svc ? svc.manage : null })); } catch (e) {}
     } else sessionStorage.removeItem(READING);
     location.assign(`https://mail.daum.net/top/${encodeURIComponent(folder || 'INBOX')}/${encodeURIComponent(id)}`);
