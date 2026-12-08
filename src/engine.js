@@ -403,6 +403,14 @@
       return s;
     };
 
+    // 구독으로 본 근거 메일(결제·갱신 안내)을 기억한다. 같은 곳에서 온 다른 메일(사람이 보낸 메일 등)이 구독 줄에 나오지 않게 한다.
+    const markSub = (s, m, recv, amount, fx, sum) => {
+      s.kinds.add('sub'); keepIds.add(m.id);
+      const newer = !s.subMail || recv >= s.subMail.at;
+      if (newer) s.subMail = { id: m.id, folderId: m.folderId, subject: cleanSubject(m.subject), sum: sum || '', at: recv, from: tidyName(m.from.name) };
+      if (amount && (newer || !s.monthly)) { s.monthly = amount; s.monthlyFx = !!fx; }
+    };
+
     for (const m of ads) { const s = touch(m); s.adCount++; s.kinds.add('ad'); }
 
     for (const m of rest) {
@@ -448,11 +456,7 @@
           });
         }
         if (type === 'bill' || type === 'loan') s.kinds.add('bill');
-        if (type === 'renew' || type === 'price' || type === 'trial') {
-          s.kinds.add('sub');
-          if (amount) { s.monthly = amount; s.monthlyFx = !!fx; }
-          keepIds.add(m.id);
-        }
+        if (type === 'renew' || type === 'price' || type === 'trial') markSub(s, m, recv, amount, fx, ai && !secure ? ai.sum : '');
       }
 
       // 결제
@@ -470,7 +474,7 @@
           if (now - recv < 62 * DAY) keepIds.add(m.id);
           purchases.push({ id: m.id, folderId: m.folderId, merchant, amount, fx: (mo && mo.fx) || '', time: recv, viaPg, card, subject: m.subject, sum: ai ? ai.sum : '' });
           s.kinds.add('pay');
-          if ((ai ? ai.sub : SUB_RE.test(text.slice(0, 400))) || s.knownSub || billingPeriod(text)) { s.kinds.add('sub'); s.monthly = amount; s.monthlyFx = !!(mo && mo.fx); keepIds.add(m.id); }
+          if ((ai ? ai.sub : SUB_RE.test(text.slice(0, 400))) || s.knownSub || billingPeriod(text)) markSub(s, m, recv, amount, mo && mo.fx, ai ? ai.sum : '');
         }
       }
       if (!secure && (isPay || (ai ? ai.cat === 'delivery' : (SHIP_RE.test(m.subject || '') || DELIVERED_RE.test(m.subject || ''))))) {
@@ -553,7 +557,9 @@
 
     const services = [...svc.values()].map((s) => {
       const kind = s.kinds.has('sub') ? 'sub' : s.kinds.has('bill') ? 'bill' : s.kinds.has('pay') ? 'pay' : (s.kinds.has('account') ? 'account' : 'ad');
-      return { ...s, kind, kinds: [...s.kinds] };
+      // 이름을 아는 서비스가 아니면 구독 줄에는 결제 메일을 보낸 이름을 쓴다.
+      const brand = BRANDS.some((b) => b.re.test(s.domain));
+      return { ...s, kind, kinds: [...s.kinds], subName: !brand && s.subMail && s.subMail.from ? s.subMail.from : s.name };
     }).filter((s) => !(PG_RE.test(s.name) || PG_RE.test(s.domain)) || s.kind === 'sub' || /naver|kakao/.test(s.domain))
       .sort((a, b) => b.last - a.last);
 

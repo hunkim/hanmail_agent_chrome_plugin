@@ -42,11 +42,12 @@
     const urgent = live.filter((x) => x.dday != null && x.dday >= 0 && x.dday <= 2 && !replies.some((r) => r.id === x.id));
     const todos = (d.todos || []).filter((x) => !st.done.has(x.id));
     const waiting = (d.waiting || []).filter((x) => !st.done.has(x.id));
+    const ship = (d.deliveries || []).filter((x) => !st.done.has(x.id));
     const sum = (max) => live.filter((x) => x.dday != null && x.dday >= 0 && x.dday <= max && x.amount).reduce((a, x) => a + x.amount, 0);
     // 챙긴 것으로 표시해 목록에서 뺀 메일. 오늘 챙길 것 아래에서 다시 보여 줄 수 있다.
     const ids = new Set();
-    const doneList = [...d.deadlines, ...d.replies, ...(d.todos || []), ...(d.waiting || [])].filter((x) => st.done.has(x.id) && !ids.has(x.id) && ids.add(x.id));
-    return { live, urgent, replies, todos, waiting, doneList, week: sum(7), month: sum(30), counts: { today: urgent.length + replies.length + todos.length + waiting.length, due: live.length, subs: d.subs.length, ledger: 0, ads: d.ads.total } };
+    const doneList = [...d.deadlines, ...d.replies, ...(d.todos || []), ...(d.waiting || []), ...(d.deliveries || [])].filter((x) => st.done.has(x.id) && !ids.has(x.id) && ids.add(x.id));
+    return { live, urgent, replies, todos, waiting, ship, doneList, week: sum(7), month: sum(30), counts: { today: urgent.length + replies.length + todos.length + waiting.length, due: live.length, subs: d.subs.length, ledger: 0, ads: d.ads.total } };
   }
 
   // ---------- 왼쪽 메뉴에 끼워 넣는 Agent 분류함 ----------
@@ -118,8 +119,11 @@ a{color:#1e6fd9;text-decoration:none}
 .rw{position:relative}
 .rw .ck{position:absolute;left:6px;top:50%;margin-top:-15px;width:30px;height:30px;padding:0;border:0;border-radius:15px;background:none;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .rw .ck:hover{background:#eaf3ff}.rw .ck:hover svg,.rw .ck.on svg{stroke:#1e84ff}
-.rw .act{position:absolute;right:124px;top:50%;margin-top:-14px;height:28px;padding:0 4px;border:0;border-radius:3px;background:none;font-size:14px;font-weight:700;color:#111;cursor:pointer;white-space:nowrap}
+.rw .ck input{width:14px;height:14px;margin:0;accent-color:#1e84ff;cursor:pointer}
+.rw .act{position:absolute;right:124px;top:50%;margin-top:-14px;height:28px;padding:0 4px;border:0;border-radius:3px;background:none;font-size:14px;font-weight:700;color:#111;cursor:pointer;white-space:nowrap;display:flex;align-items:center;text-decoration:none}
+.rw .act.l{right:228px}
 .rw .act:hover{color:#1e6fd9;background:#eaf3ff}
+.gap{width:88px;flex:none}
 .rw.bye{opacity:0;transition:opacity .18s}
 .rw.off .row,.rw.off .row b{color:#9e9e9e;font-weight:400}
 .sec{height:30px;display:flex;align-items:center;padding-left:11px;font-size:12px;font-weight:700;color:#757575;border-bottom:1px solid #f2f2f2;background:#fafafa}
@@ -173,14 +177,21 @@ a{color:#1e6fd9;text-decoration:none}
     if (x.dday === 0) return ['오늘', 'r'];
     return ['D-' + x.dday, x.dday <= 1 ? 'r' : x.dday <= 7 ? 'b' : ''];
   };
-  // 챙길 메일 한 줄. 왼쪽 동그라미를 누르면 챙긴 것으로 표시하고 목록에서 뺀다. 한 번 연 메일은 굵게 보여 주지 않는다.
-  // more: 줄 오른쪽에 따로 누르는 단추(답장 쓰기 등). 줄을 누르면 메일을 연다.
-  const ckRow = (x, bold, attrs, inner, more = '') => `<div class="rw"><button type="button" class="row go${bold ? ' un' : ''}" ${attrs}><span class="ic"></span>${inner}</button>${more}<button type="button" class="ck" data-act="done" data-id="${esc(x.id)}" title="챙겼어요 · 목록에서 빼기" aria-label="챙겼어요: ${esc(x.subject)}">${svg(ICON.check, '#9e9e9e')}</button></div>`;
-  const openAttrs = (x) => `data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}"`;
+  // 목록의 모든 줄은 이 틀 하나로 만든다. 줄을 누르면 언제나 그 메일을 연다.
+  // 왼쪽 자리(left): 메일 아이콘이 기본이고, 챙길 메일은 동그라미, 골라서 지우는 광고는 선택 상자를 둔다.
+  // 따로 누르는 일(act)은 금액 칸 자리에 굵은 글씨 단추 하나로만 둔다. 금액도 있는 줄에서는 금액 왼쪽에 둔다.
+  const line = (x, inner, o = {}) => `<div class="rw${o.cls ? ' ' + o.cls : ''}"><button type="button" class="row go${o.bold ? ' un' : ''}" data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}">${o.left ? '<span class="ic"></span>' : mailIcon}${inner}</button>${o.act || ''}${o.left || ''}</div>`;
+  // 줄 안의 칸: 보낸 곳 · [꼬리표] 제목 — 요약 · (금액) · 날짜. tag와 sum은 이미 HTML로 만든 값을 받는다.
+  const cols = (who, tag, subject, sum, amt, date, o = {}) => `<span class="fr">${esc(who)}</span><span class="sj">${tag || ''}<b>${esc(subject || '(제목 없음)')}</b>${sum ? `<em> — ${sum}</em>` : ''}</span>${o.gap ? '<span class="gap"></span>' : ''}${amt == null ? '' : `<span class="amt"${o.amtTitle ? ` title="${esc(o.amtTitle)}"` : ''}>${amt}</span>`}<span class="dt">${stamp(date)}</span>`;
+  const tagOf = (t, c = '') => `<span class="tag${c ? ' ' + c : ''}">${esc(t)}</span>`;
+  const ck = (x) => `<button type="button" class="ck" data-act="done" data-id="${esc(x.id)}" title="챙겼어요 · 목록에서 빼기" aria-label="챙겼어요: ${esc(x.subject)}">${svg(ICON.check, '#9e9e9e')}</button>`;
+  const actBtn = (label, act, attrs, wide) => `<button type="button" class="act${wide ? ' l' : ''}" data-act="${act}" ${attrs}>${label} ›</button>`;
+  // 챙길 메일 한 줄. 한 번 연 메일은 굵게 보여 주지 않는다.
+  const todo = (x, st, inner, act) => line(x, inner, { bold: !st.seen.has(x.id), left: ck(x), act });
   function dueRow(x, st) {
     const [t, c] = ddayTag(x);
     const sum = (x.secure ? '보안메일이라 열어서 확인해야 해요' : (x.sum || [x.label, day(x.date)].filter(Boolean).join(' · '))) + (x.delta ? ` · 지난번보다 ${won(x.delta)} 올랐어요` : '');
-    return ckRow(x, !st.seen.has(x.id), openAttrs(x), `<span class="fr">${esc(x.sender)}</span><span class="sj"><span class="tag ${c}">${t}</span><b>${esc(x.subject)}</b><em> — ${esc(sum)}</em></span><span class="amt"${x.fx ? ` title="${esc(x.fx)}을 오늘 환율로 환산"` : ''}>${x.fx ? '약 ' : ''}${won(x.amount)}</span><span class="dt">${stamp(x.recv)}</span>`);
+    return todo(x, st, cols(x.sender, tagOf(t, c), x.subject, esc(sum), (x.fx ? '약 ' : '') + won(x.amount), x.recv, { amtTitle: x.fx ? `${x.fx}을 오늘 환율로 환산` : '' }));
   }
   const notice = (tag, html) => `<div class="row pad"><span class="sj" style="color:#111"><span class="tag b">${tag}</span>${html}</span></div>`;
   const sec = (t) => `<div class="sec">${t}</div>`;
@@ -192,25 +203,24 @@ a{color:#1e6fd9;text-decoration:none}
     if (m.urgent.length) h += sec('지금 챙기세요') + m.urgent.map((x) => dueRow(x, st)).join('');
     if (m.replies.length) {
       h += sec('답장이 필요해 보여요') + m.replies.map((x) =>
-        ckRow(x, !st.seen.has(x.id), openAttrs(x), `<span class="fr">${esc(x.sender)}</span><span class="sj"><span class="tag b">답장</span><b>${esc(x.subject)}</b><em> — ${esc(x.sum || '')}</em></span><span class="amt"></span><span class="dt">${stamp(x.recv)}</span>`, `<button type="button" class="act" data-act="reply" data-id="${esc(x.id)}">답장 쓰기 ›</button>`)).join('');
+        todo(x, st, cols(x.sender, tagOf('답장', 'b'), x.subject, esc(x.sum || ''), '', x.recv), actBtn('답장 쓰기', 'reply', `data-id="${esc(x.id)}"`))).join('');
     }
     if (m.todos.length) {
       h += sec('처리할 요청') + m.todos.map((x) =>
-        ckRow(x, !st.seen.has(x.id), openAttrs(x), `<span class="fr">${esc(x.sender)}</span><span class="sj"><span class="tag b">요청</span><b>${esc(x.subject)}</b>${x.sum ? `<em> — ${esc(x.sum)}</em>` : ''}</span><span class="amt">열어 보기 ›</span><span class="dt">${stamp(x.recv)}</span>`)).join('');
+        todo(x, st, cols(x.sender, tagOf('요청', 'b'), x.subject, esc(x.sum || ''), '', x.recv))).join('');
     }
     if (m.waiting.length) {
       h += sec('답을 기다리고 있어요') + m.waiting.map((x) =>
-        ckRow(x, false, openAttrs(x), `<span class="fr">${esc(x.to.name || x.to.addr)}</span><span class="sj"><span class="tag">${x.days}일째</span><b>${esc(x.subject)}</b><em> — 보낸 뒤로 답이 없어요</em></span><span class="amt"></span><span class="dt">${stamp(x.sent)}</span>`, `<button type="button" class="act" data-act="nudge" data-id="${esc(x.id)}">확인 메일 쓰기 ›</button>`)).join('');
+        line(x, cols(x.to.name || x.to.addr, tagOf(x.days + '일째'), x.subject, '보낸 뒤로 답이 없어요', '', x.sent), { left: ck(x), act: actBtn('확인 메일 쓰기', 'nudge', `data-id="${esc(x.id)}"`) })).join('');
     }
-    const ship = st.data.deliveries || [];
-    if (ship.length) {
-      h += sec('오는 중인 택배') + ship.map((x) =>
-        `<button type="button" class="row go" data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}">${mailIcon}<span class="fr">${esc(x.merchant)}</span><span class="sj"><span class="tag${x.dday != null && x.dday <= 1 ? ' b' : ''}">${x.dday == null ? '배송 중' : x.dday === 0 ? '오늘 도착' : x.dday === 1 ? '내일 도착' : day(x.date) + ' 도착'}</span>${esc(x.subject)}</span><span class="dt">${stamp(x.recv || x.date)}</span></button>`).join('');
+    if (m.ship.length) {
+      h += sec('오는 중인 택배') + m.ship.map((x) =>
+        todo(x, st, cols(x.merchant, tagOf(x.dday == null ? '배송 중' : x.dday === 0 ? '오늘 도착' : x.dday === 1 ? '내일 도착' : day(x.date) + ' 도착', x.dday != null && x.dday <= 1 ? 'b' : ''), x.subject, '', '', x.recv || x.date))).join('');
     }
     if (!m.counts.today) h += note('오늘 챙길 메일이 없어요. 새 메일이 오면 다시 살펴볼게요.');
     if (m.doneList.length) {
       h += note(`챙긴 메일 ${m.doneList.length}통은 목록에서 뺐어요. 답장을 보낸 메일과 날짜가 지난 메일도 저절로 빠져요. <a href="#" data-act="done-list">${st.showDone ? '접기' : '다시 보기'}</a>`);
-      if (st.showDone) h += m.doneList.map((x) => `<div class="rw off"><button type="button" class="row go" ${openAttrs(x)}><span class="ic"></span><span class="fr">${esc(x.sender || (x.to && (x.to.name || x.to.addr)) || '')}</span><span class="sj"><b>${esc(x.subject)}</b></span><span class="dt">${stamp(x.recv || x.sent)}</span></button><button type="button" class="ck on" data-act="undone" data-id="${esc(x.id)}" title="다시 챙길 것에 넣기" aria-label="다시 챙길 것에 넣기: ${esc(x.subject)}">${svg(ICON.check, '#1e84ff')}</button></div>`).join('');
+      if (st.showDone) h += m.doneList.map((x) => line(x, cols(x.sender || x.merchant || (x.to && (x.to.name || x.to.addr)) || '', '', x.subject, '', '', x.recv || x.sent || x.date), { cls: 'off', left: `<button type="button" class="ck on" data-act="undone" data-id="${esc(x.id)}" title="다시 챙길 것에 넣기" aria-label="다시 챙길 것에 넣기: ${esc(x.subject)}">${svg(ICON.check, '#1e84ff')}</button>` })).join('');
     }
     if (!st.aiOn && !m.replies.length) h += note(st.cfg && st.cfg.enabled ? '설정에 Upstage API 키를 넣으면 답장이 필요한 메일도 여기에 모아 드려요.' : 'AI 분류를 켜면 답장이 필요한 메일도 여기에 모아 드려요.');
     return h;
@@ -237,9 +247,12 @@ a{color:#1e6fd9;text-decoration:none}
     const d = st.data;
     let h = notice('구독관리', `돈이 나가는 구독 ${d.subs.length}개${d.subMonthly ? ` · 한 달에 <b>${won(d.subMonthly)}</b>, 1년이면 ${won(d.subMonthly * 12)}이에요.` : ''} 내 메일 주소는 ${d.services.length}곳과 연결돼 있어요.`);
     if (d.subs.length) {
+      // 구독으로 본 바로 그 결제·갱신 메일을 연다. 해지·관리 페이지를 아는 곳만 단추를 둔다.
       h += sec('돈이 나가는 구독') + d.subs.map((s) => {
-        const act = s.manage ? `<a href="${esc(s.manage)}" target="_blank" rel="noopener noreferrer">해지·관리</a>` : `<a href="#" data-act="open" data-id="${esc(s.sampleId)}" data-folder="${esc(s.sampleFolder)}">메일 보기</a>`;
-        return `<div class="row">${mailIcon}<span class="fr" style="color:#111;font-weight:700">${esc(s.name)}</span><span class="sj">${s.monthly ? '' : '금액은 메일에서 찾지 못했어요 · '}<em>${esc(s.sampleSum || s.sampleSubject || '')} · 최근 메일 ${stamp(s.last)}</em></span><span class="amt"${s.monthlyFx ? ' title="외화 결제를 오늘 환율로 환산"' : ''}>${s.monthly ? '월 ' + (s.monthlyFx ? '약 ' : '') + won(s.monthly) : ''}</span><span class="dt">${act}</span></div>`;
+        const sm = s.subMail || { id: s.sampleId, folderId: s.sampleFolder, subject: s.sampleSubject, sum: s.sampleSum, at: s.last };
+        const sum = [esc(sm.sum || ''), s.monthly ? '' : '금액은 메일에서 찾지 못했어요'].filter(Boolean).join(' · ');
+        return line(sm, cols(s.subName || s.name, '', sm.subject, sum, s.monthly ? '월 ' + (s.monthlyFx ? '약 ' : '') + won(s.monthly) : '', sm.at, { gap: !!(s.manage && s.monthly), amtTitle: s.monthlyFx ? '외화 결제를 오늘 환율로 환산' : '' }),
+          { act: s.manage ? `<a class="act${s.monthly ? ' l' : ''}" href="${esc(s.manage)}" target="_blank" rel="noopener noreferrer" title="${esc(s.subName || s.name)} 구독 관리 페이지를 새 탭으로 열어요">해지·관리 ›</a>` : '' });
       }).join('');
     }
     const kinds = [['bill', '정기 납부·금융'], ['pay', '쇼핑·결제'], ['account', '가입·알림'], ['ad', '광고만 오는 곳']];
@@ -249,7 +262,7 @@ a{color:#1e6fd9;text-decoration:none}
       if (!xs.length) continue;
       const open = st.subOpen === k;
       h += `<button type="button" class="row go pad" data-act="sub-open" data-k="${k}" aria-expanded="${open}"><span class="sj" style="color:#111">${t}</span><span class="dt">${xs.length}곳 ${open ? '⌃' : '⌄'}</span></button>`;
-      if (open) h += xs.map((s) => `<button type="button" class="row go" data-act="open" data-id="${esc(s.sampleId)}" data-folder="${esc(s.sampleFolder)}">${mailIcon}<span class="fr">${esc(s.name)}</span><span class="sj"><b>${esc(s.sampleSubject || '')}</b><em>${s.sampleSum ? ' — ' + esc(s.sampleSum) : ''}${s.count > 1 ? ` · 외 ${s.count - 1}통` : ''}</em></span><span class="dt">${stamp(s.last)}</span></button>`).join('');
+      if (open) h += xs.map((s) => line({ id: s.sampleId, folderId: s.sampleFolder }, cols(s.name, '', s.sampleSubject, [esc(s.sampleSum || ''), s.count > 1 ? `외 ${s.count - 1}통` : ''].filter(Boolean).join(' · '), null, s.last))).join('');
     }
     return h;
   }
@@ -263,7 +276,7 @@ a{color:#1e6fd9;text-decoration:none}
     const top = Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${esc(k)} ${won(v)}`).join(', ');
     const mo = now.getMonth() + 1;
     let h = notice('가계부', `${mo}월에 쓴 돈 <b>${won(d.monthTotal)}</b> · 결제 ${d.monthCount}건${top ? ' · ' + top : ''}`);
-    const row = (p) => `<button type="button" class="row go" data-act="open" data-id="${esc(p.id)}" data-folder="${esc(p.folderId)}">${mailIcon}<span class="fr">${esc(p.merchant)}</span><span class="sj"><span class="tag">${p.card ? '카드 결제' : p.viaPg ? '대행결제' : '결제'}</span><b>${esc(p.subject)}</b>${p.dupes > 1 ? `<em> — 같은 결제를 알리는 메일 ${p.dupes}통을 합쳤어요</em>` : ''}${p.fx ? `<em> — ${esc(p.fx)}, 오늘 환율로 환산</em>` : ''}</span><span class="amt">${p.fx ? '약 ' : ''}${won(p.amount)}</span><span class="dt">${stamp(p.time)}</span></button>`;
+    const row = (p) => line(p, cols(p.merchant, tagOf(p.card ? '카드 결제' : p.viaPg ? '대행결제' : '결제'), p.subject, [p.dupes > 1 ? `같은 결제를 알리는 메일 ${p.dupes}통을 합쳤어요` : '', p.fx ? `${esc(p.fx)}, 오늘 환율로 환산` : ''].filter(Boolean).join(' · '), (p.fx ? '약 ' : '') + won(p.amount), p.time));
     if (!d.purchases.length) return h + note('최근 한 달 동안 메일로 받은 영수증이 없어요.');
     if (cur.length) h += sec(`${mo}월`) + cur.map(row).join('') + `<div class="row pad" style="background:#fafafa;font-weight:700;color:#111"><span class="sj">${mo}월 합계</span><span class="amt">${won(d.monthTotal)}</span><span class="dt"></span></div>`;
     if (prev.length) h += sec('지난달 (최근 한 달 안)') + prev.map(row).join('');
@@ -274,11 +287,13 @@ a{color:#1e6fd9;text-decoration:none}
     const d = st.data;
     let h = notice('광고', `광고 ${d.ads.total}통을 ${d.ads.campaigns.length}묶음으로 모았어요.`);
     if (!d.ads.total) return h + note('쌓인 광고가 없어요.');
+    // 줄을 누르면 묶음에서 가장 최근에 온 광고를 연다. 지울 묶음은 왼쪽 상자로 고른다.
     h += d.ads.campaigns.map((c) => {
-      const meta = c.soft ? ' — AI 판단, 확실하지 않아요' : c.senders > 1 ? ' — 이름만 바꿔 반복' : '';
-      return `<label class="row go"><span class="ic"><input type="checkbox" data-act="ad-toggle" data-key="${esc(c.key)}" ${st.adSel.has(c.key) ? 'checked' : ''} style="width:14px;height:14px;margin:0;accent-color:#1e84ff"></span><span class="fr">${c.senders > 1 ? `발신자 ${c.senders}곳` : esc(c.senderNames[0] || '')}</span><span class="sj"><span class="tag">${c.count}통</span>${esc(c.title)}<em>${meta}</em></span><span class="amt"><a href="#" data-act="ad-unsub" data-key="${esc(c.key)}">수신거부</a></span><span class="dt">${stamp(c.latest)}</span></label>`;
+      const meta = c.soft ? 'AI 판단, 확실하지 않아요' : c.senders > 1 ? '이름만 바꿔 반복' : '';
+      return line({ id: c.latestId, folderId: (c.folders || {})[c.latestId] }, cols(c.senders > 1 ? `발신자 ${c.senders}곳` : c.senderNames[0] || '', tagOf(c.count + '통'), c.title, meta, '', c.latest),
+        { left: `<label class="ck" title="지울 광고로 고르기"><input type="checkbox" data-act="ad-toggle" data-key="${esc(c.key)}" ${st.adSel.has(c.key) ? 'checked' : ''} aria-label="지울 광고로 고르기: ${esc(c.title)}"></label>`, act: actBtn('수신거부', 'ad-unsub', `data-key="${esc(c.key)}"`) });
     }).join('');
-    return h + note('같은 내용의 광고를 한 줄로 묶었어요. "수신거부"를 누르면 그 광고의 수신거부 페이지를 새 탭으로 열어요. AI만 광고로 본 묶음은 선택하지 않고 남겨 둬요. 결제·금융 메일은 광고로 묶지 않아요.');
+    return h + note('같은 내용의 광고를 한 줄로 묶었어요. 줄을 누르면 가장 최근에 온 광고를 보여 줘요. "수신거부"를 누르면 그 광고의 수신거부 페이지를 새 탭으로 열어요. AI만 광고로 본 묶음은 선택하지 않고 남겨 둬요. 결제·금융 메일은 광고로 묶지 않아요.');
   }
   function adsBar(st) {
     const n = st.data.ads.campaigns.filter((c) => st.adSel.has(c.key)).reduce((a, c) => a + c.count, 0);
@@ -299,7 +314,7 @@ a{color:#1e6fd9;text-decoration:none}
     const xs = sel ? g.mails.filter((m) => T(m.subject) === sel) : g.mails;
     const row = (m) => {
       const t = T(m.subject), subj = t && topics.length > 1 ? String(m.subject).replace('[' + t + ']', '').replace(/\s+/g, ' ').trim() : m.subject;
-      return `<button type="button" class="row go${(m.labelIds || []).includes('UNREAD') ? ' un' : ''}" data-act="open" data-id="${esc(m.id)}" data-folder="${esc(m.folderId)}">${mailIcon}<span class="fr">${esc(m.from.name || m.from.addr)}</span><span class="sj">${t && topics.length > 1 && !sel ? `<span class="tag">${esc(short(t))}</span>` : ''}<b>${esc(subj || '(제목 없음)')}</b></span><span class="dt">${stamp(HMA.engine.parseTime(m.recvTime))}</span></button>`;
+      return line(m, cols(m.from.name || m.from.addr, t && topics.length > 1 && !sel ? tagOf(short(t)) : '', subj, '', null, HMA.engine.parseTime(m.recvTime)), { bold: (m.labelIds || []).includes('UNREAD') && !st.seen.has(m.id) });
     };
     h += xs.slice(0, 100).map(row).join('');
     if (xs.length > 100) h += note(`최근 100통만 보여 줘요. 나머지 ${xs.length - 100}통은 다음 메일 편지함에 그대로 있어요.`);
@@ -345,9 +360,9 @@ a{color:#1e6fd9;text-decoration:none}
     const x = st.mail;
     const doc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:"><base target="_blank"><style>body{margin:0;padding:4px 2px;font:14px/1.6 AppleSDGothicNeo-Regular,'Malgun Gothic',sans-serif;color:#111;word-break:break-word}img{max-width:100%;height:auto}table{max-width:100%}</style>${x.html || ''}`;
     const body = x.error ? note(esc(x.error)) : x.html == null ? note('메일을 불러오는 중이에요') : `<iframe class="mailbody" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="메일 본문" srcdoc="${esc(doc)}"></iframe>`;
-    // 오늘 챙길 것에 올라 있는 메일이면 다 챙긴 뒤 목록에서 내릴 수 있게 한다.
+    // 목록에서 동그라미로 챙길 수 있는 메일이면 다 챙긴 뒤 여기서도 목록에서 내릴 수 있게 한다.
     const m = model(st);
-    const onToday = m && !st.done.has(x.id) && [m.urgent, m.replies, m.todos].some((xs) => xs.some((y) => y.id === x.id));
+    const onToday = m && [m.live, m.replies, m.todos, m.waiting, m.ship].some((xs) => xs.some((y) => y.id === x.id));
     return `<div class="tbar"><button type="button" class="tb" data-act="mail-back">‹ 목록</button>${x.folder === 'SENT' ? '' : `<button type="button" class="tb" data-act="reply" data-id="${esc(x.id)}">답장 쓰기</button>`}${st.data && st.data.deadlines.some((d) => d.id === x.id && d.date) ? `<button type="button" class="tb" data-act="ics" data-id="${esc(x.id)}">일정 추가</button>` : ''}${onToday ? `<button type="button" class="tb" data-act="done" data-id="${esc(x.id)}">챙겼어요</button>` : ''}<button type="button" class="tb" data-act="mail-orig" style="margin-left:auto">다음 메일에서 열기</button></div>
 <div class="mailhead"><h1>${esc(x.subject || '(제목 없음)')}</h1><div><b>${esc(x.name || x.addr || '')}</b>${x.name && x.addr ? ` &lt;${esc(x.addr)}&gt;` : ''}<span>${x.time ? stamp(x.time) : ''}</span></div></div>${mailSum(x)}${body}`;
   }
