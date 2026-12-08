@@ -34,13 +34,49 @@
     doc.body.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  // 다음 메일의 답장 창: 맨 위 빈 칸에 초안을 넣고, 아래의 "원본 메일" 인용은 그대로 둔다.
+  function placeReply(doc, body) {
+    const b = doc.body;
+    let box = b.querySelector('div[data-hma="draft"]');
+    if (!box) {
+      box = doc.createElement('div');
+      box.setAttribute('data-hma', 'draft');
+      const first = b.firstElementChild;
+      if (first && first.tagName === 'DIV' && !first.textContent.trim()) b.replaceChild(box, first);
+      else b.insertBefore(box, b.firstChild);
+      box.insertAdjacentHTML('afterend', '<p><br></p>');
+    }
+    box.innerHTML = paras(body);
+    b.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   HMA.compose = {
-    // 열려 있는 메일쓰기 창의 본문만 바꾼다.
+    // 열려 있는 메일쓰기 창의 본문만 바꾼다. 답장 창이면 초안 부분만 바꾼다.
     setBody(body) {
       const frame = findFrame();
       if (!frame) return false;
-      writeBody(frame, body);
+      if (frame.contentDocument.body.querySelector('div[data-hma="draft"]')) placeReply(frame.contentDocument, body);
+      else writeBody(frame, body);
       return true;
+    },
+    // 지금 보고 있는 메일에서 다음 메일의 [답장]을 눌러 답장 창을 열고 초안을 넣는다.
+    // 받는사람, 원문 인용, 대화로 이어지는 메일 머리글은 다음 메일이 채운다.
+    async reply({ subject, body }) {
+      try {
+        lastQuote = null;
+        const btn = await waitFor(() => document.querySelector('button.btn_reply'), 8000);
+        if (!btn) return false;
+        btn.click();
+        const frame = await waitFor(findFrame, 8000);
+        if (!frame) return false;
+        await waitFor(() => frame.contentDocument.body.querySelector('blockquote'), 1500); // 원문이 들어올 때까지 잠깐 기다린다
+        const subj = document.querySelector('#mailSubject');
+        if (subj && subject) setValue(subj, subject);
+        placeReply(frame.contentDocument, body);
+        return true;
+      } catch (e) {
+        return false;
+      }
     },
     // 다 채웠으면 true, 메일쓰기 창을 찾지 못했거나 일부만 채웠으면 false를 돌려준다.
     async open({ to, subject, body, quote }) {

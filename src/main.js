@@ -11,7 +11,7 @@
     try { return chrome.runtime.getURL(p); } catch (e) { return ''; }
   };
   const isLive = location.hostname === 'mail.daum.net' || HMA.live === true; // HMA.live: 가짜 API로 실제 편지함처럼 시험할 때(test/live-sim.html)
-  const STORE = 'hma.v2', CACHE = 'hma.mails', READING = 'hma.reading', BODIES = 'hma.bodies.v1', KEEP = 'hma.keep.v1', SCAN = 'hma.scan.v1', GROUPS = 'hma.groups.v1';
+  const STORE = 'hma.v2', CACHE = 'hma.mails', READING = 'hma.reading', BODIES = 'hma.bodies.v1', KEEP = 'hma.keep.v1', SCAN = 'hma.scan.v1', GROUPS = 'hma.groups.v1', PENDING = 'hma.pendingReply';
   const read = (s, k) => { try { return JSON.parse(s.getItem(k) || 'null'); } catch (e) { return null; } };
   const saved = read(localStorage, STORE) || {};
 
@@ -333,6 +333,14 @@
     } else sessionStorage.removeItem(READING);
     location.assign(`https://mail.daum.net/top/${encodeURIComponent(folder || 'INBOX')}/${encodeURIComponent(id)}`);
   }
+  // 답장할 메일로 옮겨 온 뒤 하던 답장을 이어서 넣는다.
+  function resumeReply() {
+    const p = read(sessionStorage, PENDING);
+    sessionStorage.removeItem(PENDING);
+    if (!p || !p.draft || Date.now() - p.at > 60000 || !location.pathname.includes('/' + encodeURIComponent(p.draft.srcId))) return;
+    st.draft = p.draft;
+    putDraft();
+  }
   function restoreReading() {
     const r = read(sessionStorage, READING);
     if (!r || !location.href.includes(encodeURIComponent(r.id))) { st.reading = null; if (st.pop === 'reading') st.pop = null; return; }
@@ -379,10 +387,11 @@
     return mail.text || '';
   }
   const noReply = (addr) => /no-?reply|donotreply|do-not-reply/i.test(addr || '');
-  function showDraft(mail, title, subject, options, note, quote = null) {
+  // extra.reply: 다음 메일의 [답장]으로 창을 연다. extra.quote: 새 메일로 쓸 때 붙일 원문 인용
+  function showDraft(mail, title, subject, options, note, extra = {}) {
     const to = mail.from.addr || '';
     st.draft = {
-      title, to, toName: mail.from.name || '', subject, options, pick: 0, srcId: mail.id, srcFolder: mail.folderId, quote,
+      title, to, toName: mail.from.name || '', subject, options, pick: 0, srcId: mail.id, srcFolder: mail.folderId, quote: extra.quote || null, reply: !!extra.reply,
       note: note + (noReply(to) ? ' 받는 주소가 회신을 받지 않는 주소일 수 있어요.' : ''),
     };
     return putDraft(); // 따로 확인하는 단계 없이 메일쓰기 창에 바로 넣는다.
@@ -416,7 +425,7 @@
       else if (st.mode === 'sample' && HMA.sampleDrafts) options = HMA.sampleDrafts.reply(mail);
       else return needAi('답장 초안을 쓰려면');
       const subj = mail.subject || '';
-      showDraft(mail, '답장 초안', /^\s*(re|답장)\s*:/i.test(subj) ? subj : 'RE: ' + subj, options, note, quoteOf(mail, text));
+      showDraft(mail, '답장 초안', /^\s*(re|답장)\s*:/i.test(subj) ? subj : 'RE: ' + subj, options, note, { quote: quoteOf(mail, text), reply: true });
     } catch (e) { st.draft = { title: '답장 초안', error: '답장을 쓰지 못했어요. ' + (e.message || '') }; paintFloat(); }
   }
 
@@ -528,9 +537,20 @@
       if (!more) st.draft = null;
       return openTab('compose');
     }
+    // 답장은 그 메일을 열고 다음 메일의 [답장]을 눌러 쓴다. 다른 메일을 보고 있으면 그 메일로 옮겨 간 뒤 이어서 넣는다.
+    if (d.reply && !location.pathname.includes('/' + encodeURIComponent(d.srcId))) {
+      try { sessionStorage.setItem(PENDING, JSON.stringify({ at: Date.now(), draft: d })); } catch (e) { d.reply = false; return putDraft(); }
+      toast('답장할 메일을 여는 중이에요');
+      location.assign(`https://mail.daum.net/top/${encodeURIComponent(d.srcFolder || 'INBOX')}/${encodeURIComponent(d.srcId)}`);
+      return;
+    }
     closeView();
     st.pop = null; paintFloat();
-    const ok = await HMA.compose.open(payload);
+    let ok;
+    if (d.reply) {
+      ok = await HMA.compose.reply({ subject: d.subject, body: payload.body });
+      if (!ok) { d.reply = false; ok = await HMA.compose.open(payload); } // [답장]을 못 찾으면 새 메일로 쓰고 원문을 인용해 붙인다
+    } else ok = await HMA.compose.open(payload);
     if (ok) {
       d.placed = true; st.pop = more ? 'ask' : null;
       if (!more) st.draft = null;
@@ -699,6 +719,7 @@
 
   restoreReading();
   paint();
+  resumeReply();
   Promise.all([HMA.llm.config().catch(() => null), Promise.resolve(HMA.llm.store.get(GROUPS)).catch(() => null)]).then(([c, g]) => {
     if (c) st.cfg = { enabled: !!c.enabled, key: c.key || '' };
     if (g && Array.isArray(g.on)) { groups = { on: g.on, no: g.no || [], ai: g.ai || {} }; gset = new Set(groups.on.map((x) => x.key)); }
