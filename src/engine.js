@@ -16,6 +16,10 @@
   const INVISIBLE_RE = /[­͏؜ᅟᅠ᠎​-‏⁠-⁤⠀ㅤ﻿ﾠ]/g;
   const tidyText = (t) => String(t || '').replace(INVISIBLE_RE, '').replace(/\s+/g, ' ').trim();
 
+  // 열었을 때 요약을 붙일 만한 메일: 본문이 길거나, 앞선 메일이 둘 넘게 인용된 대화(메일 3통 이상).
+  const QUOTE_RE = /-{2,}\s*(original message|forwarded message|원본\s*메일)\s*-{2,}|\bon .{6,90}? wrote:|님이 작성:|\bfrom:\s[^:]{2,80}\s(sent|date):/gi;
+  const longRead = (text) => { const t = String(text || ''); return t.length >= 700 || (t.match(QUOTE_RE) || []).length >= 2; };
+
   function htmlToText(html) {
     if (!html) return '';
     if (typeof DOMParser !== 'undefined') {
@@ -596,5 +600,5 @@
     return en >= 20 && ko * 8 < en;
   }
 
-  HMA.engine = { analyze, isEnglish, otp, wonAmount, money, needsBody, moneyHint, isNoise, groupKey, topicOf, groupCandidates, htmlToText, tidyText, billingPeriod, tidyName, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
+  HMA.engine = { analyze, isEnglish, longRead, otp, wonAmount, money, needsBody, moneyHint, isNoise, groupKey, topicOf, groupCandidates, htmlToText, tidyText, billingPeriod, tidyName, parseTime, dday, extractDates, pickDate, pickAmount, isAd, clusterAds };
 })();

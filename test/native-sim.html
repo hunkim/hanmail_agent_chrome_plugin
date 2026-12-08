@@ -1,0 +1,102 @@
+<!doctype html>
+<!-- 다음 메일의 읽기 화면과 빠른 답장 칸을 흉내 내서 "연 메일 돕기"(요약, 다음 행동, 답장 후보)를 시험한다.
+     API와 AI는 가짜다. 실행: python3 -m http.server 8765 --directory extension 후
+     http://localhost:8765/test/native-sim.html#M2  (# 뒤는 열 메일 id. M1 답장할 메일, M2 긴 청구서, M3 광고, M4 내 메일함에 모으는 곳, M5 짧은 메일) -->
+<meta charset="utf-8">
+<title>native sim</title>
+<body style="margin:0;font:14px/1.5 sans-serif">
+<div class="doc-header" style="height:60px;border-bottom:1px solid #eee"></div>
+<nav class="doc-gnb" style="position:fixed;left:0;top:60px;width:240px"><div class="snb_mail"><div class="menu_group">받은메일함</div></div></nav>
+<article id="mainContent" style="margin-left:260px;padding:20px;max-width:960px">
+  <div id="mailViewer" class="view_area">
+    <div class="mail_head"><div id="mailToolbar"><button class="btn_toolbar btn_reply" onclick="SIM.compose()">답장</button></div></div>
+    <div class="mail_cont">
+      <div class="viewer_header"><div class="tit_view"><b id="v-subject"></b> <a href="#" onclick="SIM.log('목록');return false">목록</a></div><div class="view_info" id="v-from"></div></div>
+      <div class="viewer_body"><div class="txt_mailview" id="v-body"></div></div>
+      <ul class="viewer_footer"></ul>
+    </div>
+    <div class="reply_fast"><div class="quick_reply"><div class="box_reply" onclick="SIM.quick()" style="border:1px solid #e6e6e6;padding:14px;color:#999;cursor:pointer">빠른 답장을 하시려면 여기를 클릭해주세요.</div></div></div>
+  </div>
+  <pre id="log" style="font-size:12px;color:#777"></pre>
+</article>
+<script>
+  localStorage.clear(); sessionStorage.clear();
+  localStorage.setItem('hma.llm', JSON.stringify({ enabled: true, key: 'test-key', v: 2 }));
+  localStorage.setItem('hma.v2', JSON.stringify({ seenIntro: true }));
+  window.HMA = { assetBase: '/', live: true };
+  const DAY = 86400000, p2 = (n) => String(n).padStart(2, '0');
+  const stamp = (d) => `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+  const on = (days) => { const d = new Date(Date.now() + days * DAY); return `${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())}`; };
+  const box = [];
+  const add = (id, hoursAgo, folderId, name, addr, subject, html) => box.push({ id, folderId, labelIds: [], size: 1000, subject, recvTime: stamp(new Date(Date.now() - hoursAgo * 3600000)), from: { name, addr }, to: { name: '', addr: 'me@hanmail.net' }, html });
+  add('M1', 2, 'INBOX', '박지훈', 'jihoon@example.com', '다음 주 동창 모임 장소', '<p>이번 모임 장소를 강남으로 할지 합정으로 할지 알려 줘. 금요일까지 예약해야 해.</p>');
+  add('M2', 5, 'INBOX', 'KT', 'bill@kt.com', '[KT] 12월 통신요금 청구서', `<p>청구 금액 67,430원 납부 기한 ${on(4)} 자동이체 계좌에서 출금됩니다.</p><p>${'이용 내역 상세 안내입니다. '.repeat(60)}</p>`);
+  add('M3', 7, 'INBOX', 'WOOSUBIZ', 'promo@woosubiz.example', '(광고)인터넷 가입 최대 120만원 지원', '<p>지금 가입하면 혜택이 가득</p><p><a href="https://woosubiz.example/unsubscribe?u=1">수신거부</a></p>');
+  add('M4', 9, 'INBOX', '학교 알리미', 'notice@school.example', '12월 급식 안내', '<p>12월 급식 식단표를 안내드립니다.</p>');
+  add('M4a', 40, 'F_1', '학교 알리미', 'notice@school.example', '11월 급식 안내', '<p>11월 급식</p>');
+  add('M4b', 70, 'F_1', '학교 알리미', 'notice@school.example', '10월 급식 안내', '<p>10월 급식</p>');
+  add('M5', 11, 'INBOX', '이수진', 'sujin@example.com', '확인했습니다', '<p>네, 확인했습니다. 감사합니다.</p>');
+  const calls = { list: 0, mail: 0, move: [], reply: 0, summary: 0, log: [] };
+  const $ = (id) => document.getElementById(id);
+  const quickBox = () => document.querySelector('.reply_fast');
+  window.SIM = {
+    box, calls,
+    log(t) { calls.log.push(t); $('log').textContent = calls.log.join('\n'); },
+    show(id) {
+      const m = box.find((x) => x.id === id);
+      history.replaceState(null, '', `/top/${m.folderId}/${m.id}/`);
+      $('v-subject').textContent = m.subject; $('v-from').textContent = `${m.from.name} <${m.from.addr}>`; $('v-body').innerHTML = m.html;
+      quickBox().innerHTML = '<div class="quick_reply"><div class="box_reply" onclick="SIM.quick()" style="border:1px solid #e6e6e6;padding:14px;color:#999;cursor:pointer">빠른 답장을 하시려면 여기를 클릭해주세요.</div></div>';
+    },
+    // 다음 메일의 빠른 답장 칸과 같은 구조
+    quick() {
+      quickBox().innerHTML = '<div class="quick_reply"></div><div class="box_write" style="border:1px solid #e6e6e6"><div class="write_top" style="height:50px;line-height:50px;padding:0 14px;border-bottom:1px solid #ebeeee"><button class="btn_simplereply">답장</button> <span class="txt_mail">&lt;받는사람&gt;</span></div><div class="write_cont"><textarea id="fastWrite" class="tf_reply" style="width:100%;height:150px;border:0;box-sizing:border-box;padding:14px;font:inherit"></textarea></div><button class="btn_g btn_submit" onclick="SIM.log(\'보내기(시험이라 보내지 않음)\')">보내기</button><button class="btn_g" onclick="SIM.show(location.pathname.split(\'/\')[3])">취소</button></div>';
+    },
+  };
+</script>
+<script src="../src/sample.js"></script>
+<script src="../src/engine.js"></script>
+<script src="../src/api.js"></script>
+<script>
+  const realFetch = window.fetch;
+  window.fetch = async (url, opt) => {
+    const u = new URL(url, location.href);
+    if (u.hostname !== 'cmail.daum.net') return realFetch(url, opt);
+    const ok = (j) => new Response(JSON.stringify(j), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const sorted = box.slice().sort((a, b) => (a.recvTime < b.recvTime ? 1 : -1));
+    if (u.pathname === '/v2/folders') return ok([{ id: 'INBOX', name: '받은메일함', type: 'sys' }, { id: 'SPAM', name: '스팸메일함', type: 'sys' }, { id: 'F_1', name: '학교', type: 'user' }]);
+    if (u.pathname === '/v2/mails/modify') {
+      const b = new URLSearchParams(opt.body);
+      const ids = JSON.parse(b.get('mailIds')), to = b.get('moveToFolderId');
+      calls.move.push({ ids, to });
+      for (const m of box) if (ids.includes(m.id)) m.folderId = to;
+      return ok({});
+    }
+    if (u.pathname === '/v2/mails') {
+      calls.list++;
+      const all = u.searchParams.get('folderId') === 'SENT' ? [] : sorted;
+      const off = +u.searchParams.get('offset'), lim = +u.searchParams.get('limit');
+      return ok({ total: all.length, mails: all.slice(off, off + lim).map(({ html, ...m }) => m) });
+    }
+    calls.mail++;
+    const m = box.find((x) => x.id === decodeURIComponent(u.pathname.split('/').pop()));
+    return ok(m ? { ...m, contents: m.html } : { contents: '' });
+  };
+</script>
+<script src="../src/llm.js"></script>
+<script>
+  // AI는 부르지 않고 정해 둔 답을 돌려준다.
+  const wait = (v) => new Promise((r) => setTimeout(() => r(v), 300));
+  Object.assign(HMA.llm, {
+    rates: async () => null,
+    group: async () => ({}),
+    classify: async (mails) => ({ result: Object.fromEntries(mails.filter((m) => m.id === 'M1').map((m) => [m.id, { cat: 'none', reply: true, sum: '모임 장소를 물어봐요' }])), failed: 0 }),
+    reply: async () => { calls.reply++; return wait([{ label: '강남이 좋아요', body: '지훈아, 나는 강남이 편해.\n\n예약 고마워!' }, { label: '합정이 좋아요', body: '지훈아, 나는 합정이 편해.\n\n예약 고마워!' }, { label: '어디든 좋아요', body: '지훈아, 나는 어디든 괜찮아.' }]); },
+    summary: async () => { calls.summary++; return wait(['KT가 12월 통신요금 67,430원을 청구했어요.', '납부 기한까지 자동이체 계좌에서 출금돼요.']); },
+  });
+</script>
+<script src="../src/compose.js"></script>
+<script src="../src/ui.js"></script>
+<script src="../src/main.js"></script>
+<script>SIM.show((location.hash || '#M1').slice(1)); // 주소를 메일 읽기 화면 꼴로 바꾸므로 스크립트를 다 불러온 뒤에 한다</script>
+</body>

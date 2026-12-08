@@ -59,6 +59,21 @@
       else writeBody(frame, body);
       return true;
     },
+    // 지금 열려 있는 답장 칸에 고른 답을 넣는다. 빠른 답장 칸이면 입력창에, 답장 창이면 원본 인용 위의 초안 자리에 넣는다.
+    // prev: 앞서 넣었던 답. 빠른 답장 칸에 사용자가 따로 쓴 글이 있으면 지우지 않고 그 위에 넣는다.
+    fill(body, prev) {
+      const ta = document.querySelector('.reply_fast #fastWrite');
+      if (ta) {
+        const cur = ta.value || '';
+        setValue(ta, !cur.trim() || (prev && cur.trim() === String(prev).trim()) ? body : body + '\n\n' + cur);
+        ta.focus();
+        return true;
+      }
+      const frame = findFrame();
+      if (!frame) return false;
+      placeReply(frame.contentDocument, body);
+      return true;
+    },
     // 지금 보고 있는 메일에서 다음 메일의 [답장]을 눌러 답장 창을 열고 초안을 넣는다.
     // 받는사람, 원문 인용, 대화로 이어지는 메일 머리글은 다음 메일이 채운다.
     async reply({ subject, body }) {

@@ -50,8 +50,27 @@
     return { live, urgent, replies, todos, waiting, ship, doneList, week: sum(7), month: sum(30), counts: { today: urgent.length + replies.length + todos.length + waiting.length, due: live.length, subs: d.subs.length, ledger: 0, ads: d.ads.total } };
   }
 
+  // 연 메일을 돕는 칸(요약, 다음 행동, 답장 후보)의 모양. Agent 화면과 다음 메일 화면에 같은 것을 쓴다.
+  const ASSIST_CSS = `
+.hma-as{box-sizing:border-box;background:#f5f8ff;border-radius:6px;padding:10px 14px;font-size:13px;line-height:1.7;color:#222;text-align:left}
+.hma-as-sum b{display:block;font-size:12px;font-weight:700;color:#1e84ff}
+.hma-as-wait{font-size:12px;color:#757575}
+.hma-as-tip{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.hma-as-sum+.hma-as-tip{margin-top:8px;padding-top:8px;border-top:1px solid #e3ebfa}
+.hma-as-tag{display:inline-block;border:1px solid #1e6fd9;border-radius:3px;font-size:11px;line-height:16px;padding:0 5px;color:#1e6fd9;white-space:nowrap}
+.hma-as-txt{margin-right:4px}
+.hma-as .hma-as-b{box-sizing:border-box;display:inline-flex;align-items:center;height:26px;padding:0 10px;border:1px solid rgba(0,0,0,.14);border-radius:4px;background:#fff;color:#111;font:inherit;font-size:13px;line-height:1;cursor:pointer;white-space:nowrap;text-decoration:none}
+.hma-as .hma-as-b:hover{border-color:#1e84ff;color:#1e6fd9}
+.hma-as .hma-as-b.on{background:#1e84ff;border-color:#1e84ff;color:#fff}
+.hma-rp{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+`;
+
   // ---------- 왼쪽 메뉴에 끼워 넣는 Agent 분류함 ----------
-  const PAGE_CSS = `
+  const PAGE_CSS = ASSIST_CSS + `
+#hma-assist .hma-as{margin:14px 0 6px}
+#hma-replies .hma-as{border-radius:0}
+.reply_fast #hma-replies .hma-as{border-bottom:1px solid #ebeeee}
+.wrap_composer #hma-replies .hma-as{margin:8px 0;border-radius:6px}
 #hma-menu{border-top:1px solid #eee;margin-top:8px;padding-top:6px;font-size:14px;line-height:1.5;color:#111}
 #hma-menu .hma-tit{display:flex;align-items:center;height:26px;padding:0 20px;font-size:12px;font-weight:700;color:#7f7f7f}
 #hma-menu .hma-tit span{flex:1}
@@ -80,8 +99,9 @@ body.hma-open .snb_mail li.on .link_mail{font-weight:400!important}
   }
 
   // ---------- 메일 영역을 덮는 화면 ----------
-  const CSS = `
+  const CSS = ASSIST_CSS + `
 :host{all:initial}
+#mail-assist .hma-as{margin:0 0 12px}
 *{box-sizing:border-box}
 .root{position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:2147483000;font-family:AppleSDGothicNeo-Regular,"Apple SD Gothic Neo","Malgun Gothic","맑은 고딕",dotum,sans-serif;font-size:14px;line-height:1.5;color:#111}
 .root>div>*{pointer-events:auto}
@@ -344,27 +364,40 @@ a{color:#1e6fd9;text-decoration:none}
     return `<div style="display:flex;align-items:center;gap:4px;height:32px"><button type="button" class="chip" style="border-color:#111;font-weight:700" data-act="mock-send">보내기</button><button type="button" class="tb" data-act="close">닫기</button></div>
 <div class="agentbox"><div style="flex:1;min-width:0;line-height:1.6"><span class="tag b">Agent</span><b>메일을 써서 넣어 뒀어요.</b><br><span style="font-size:13px;color:#414141">확인하고 보내기만 누르면 돼요. Agent는 보내기를 누르지 않아요. 여기는 샘플 화면이라 실제로 보내지지 않아요.</span></div></div>
 <div class="cmp"><div>받는사람</div><div><span style="border:1px solid rgba(0,0,0,.2);border-radius:3px;padding:2px 8px">${esc(c.toName ? `${c.toName} <${c.to}>` : c.to)}</span></div></div>
-<div class="cmp"><div>제목</div><div>${esc(c.subject)}</div></div>
+<div class="cmp"><div>제목</div><div>${esc(c.subject)}</div></div>${st.draft && st.draft.placed && st.draft.options.length > 1 ? `<div style="margin-top:12px">${replyBar({ options: st.draft.options, pick: st.draft.pick }, 'data-act', 'draft-pick')}</div>` : ''}
 <div style="margin-top:14px;border-top:1px solid #e0e0e0;padding:18px 4px;max-width:700px;line-height:1.85;white-space:pre-wrap;overflow-y:auto">${esc(c.body)}${c.quote ? `\n\n${esc(c.quote.head)}<div style="margin-left:6px;padding-left:10px;border-left:2px solid #ccc;color:#555">${esc(c.quote.text)}</div>` : ''}</div>`;
   }
 
   // 메일 한 통을 Agent 화면 안에서 보여 준다. 본문은 스크립트가 돌지 않는 틀 안에 넣는다.
-  // 연 메일의 요약 칸. 요약이 없으면 자리만 둔다.
-  function mailSum(x) {
-    const s = x && x.summary;
-    if (!s) return '<div id="mail-sum"></div>';
-    const inner = s === 'loading' ? '<span style="color:#757575">요약하는 중이에요…</span>' : s.map((l) => `<div>· ${esc(l)}</div>`).join('');
-    return `<div id="mail-sum" style="background:#f5f8ff;border-radius:6px;padding:10px 14px;margin:0 0 12px;font-size:13px;line-height:1.7;color:#222"><b style="font-size:12px;color:#1e84ff">Agent 요약</b>${inner}</div>`;
+  // 위 단추 줄에는 어느 메일에나 있는 것만 두고, 메일 내용에 따라 달라지는 일(일정 추가, 챙겼어요 등)은 도움 칸에 둔다.
+  // 연 메일을 돕는 칸: 긴 메일·대화의 요약과, 메일 내용에 맞는 다음 행동 한 줄.
+  // a: { summary: 'loading' | [줄, ...] | null, tip: { tag, text, acts: [{ label, act, data } | { label, href }] } | null }
+  // attr: 단추에 붙일 속성 이름. Agent 화면은 data-act, 다음 메일 화면에 끼워 넣을 때는 data-hma.
+  function assist(a, attr = 'data-act') {
+    const s = a && a.summary, tip = a && a.tip;
+    if (!s && !tip) return '';
+    const sum = !s ? '' : `<div class="hma-as-sum"><b>Agent 요약</b>${s === 'loading' ? '<span class="hma-as-wait">요약하는 중이에요…</span>' : s.map((l) => `<div>· ${esc(l)}</div>`).join('')}</div>`;
+    const btn = (b) => (b.href
+      ? `<a class="hma-as-b" href="${esc(b.href)}" target="_blank" rel="noopener noreferrer">${esc(b.label)}</a>`
+      : `<button type="button" class="hma-as-b" ${attr}="${esc(b.act)}"${Object.entries(b.data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('')}>${esc(b.label)}</button>`);
+    const line = !tip ? '' : `<div class="hma-as-tip"><span class="hma-as-tag">${esc(tip.tag)}</span><span class="hma-as-txt">${esc(tip.text)}</span>${tip.acts.map(btn).join('')}</div>`;
+    return `<div class="hma-as">${sum}${line}</div>`;
+  }
+  // 답장 칸 위에 붙는 답장 후보. 누르면 그 답을 답장 칸에 써 넣는다.
+  // r: 'loading' | { options: [{ label, body }], pick }
+  function replyBar(r, attr = 'data-act', act = 'reply-pick') {
+    if (!r) return '';
+    const inner = r === 'loading'
+      ? '<span class="hma-as-wait">답장 후보를 쓰는 중이에요…</span>'
+      : r.options.map((o, i) => `<button type="button" class="hma-as-b${i === r.pick ? ' on' : ''}" ${attr}="${act}" data-i="${i}" aria-pressed="${i === r.pick}">${esc(o.label)}</button>`).join('') + `<span class="hma-as-wait">${r.pick >= 0 ? '다른 답으로 바꿀 수 있어요. 보내기는 직접 눌러요.' : '누르면 답장을 써 넣어요. 보내기는 직접 눌러요.'}</span>`;
+    return `<div class="hma-as hma-rp"><span class="hma-as-tag">Agent 답장</span>${inner}</div>`;
   }
   function vMail(st) {
     const x = st.mail;
     const doc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src https: data:"><base target="_blank"><style>body{margin:0;padding:4px 2px;font:14px/1.6 AppleSDGothicNeo-Regular,'Malgun Gothic',sans-serif;color:#111;word-break:break-word}img{max-width:100%;height:auto}table{max-width:100%}</style>${x.html || ''}`;
     const body = x.error ? note(esc(x.error)) : x.html == null ? note('메일을 불러오는 중이에요') : `<iframe class="mailbody" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" title="메일 본문" srcdoc="${esc(doc)}"></iframe>`;
-    // 목록에서 동그라미로 챙길 수 있는 메일이면 다 챙긴 뒤 여기서도 목록에서 내릴 수 있게 한다.
-    const m = model(st);
-    const onToday = m && [m.live, m.replies, m.todos, m.waiting, m.ship].some((xs) => xs.some((y) => y.id === x.id));
-    return `<div class="tbar"><button type="button" class="tb" data-act="mail-back">‹ 목록</button>${x.folder === 'SENT' ? '' : `<button type="button" class="tb" data-act="reply" data-id="${esc(x.id)}">답장 쓰기</button>`}${st.data && st.data.deadlines.some((d) => d.id === x.id && d.date) ? `<button type="button" class="tb" data-act="ics" data-id="${esc(x.id)}">일정 추가</button>` : ''}${onToday ? `<button type="button" class="tb" data-act="done" data-id="${esc(x.id)}">챙겼어요</button>` : ''}<button type="button" class="tb" data-act="mail-orig" style="margin-left:auto">다음 메일에서 열기</button></div>
-<div class="mailhead"><h1>${esc(x.subject || '(제목 없음)')}</h1><div><b>${esc(x.name || x.addr || '')}</b>${x.name && x.addr ? ` &lt;${esc(x.addr)}&gt;` : ''}<span>${x.time ? stamp(x.time) : ''}</span></div></div>${mailSum(x)}${body}`;
+    return `<div class="tbar"><button type="button" class="tb" data-act="mail-back">‹ 목록</button>${x.folder === 'SENT' || /no-?reply|donotreply|do-not-reply/i.test(x.addr || '') ? '' : `<button type="button" class="tb" data-act="reply" data-id="${esc(x.id)}">답장 쓰기</button>`}<button type="button" class="tb" data-act="mail-orig" style="margin-left:auto">다음 메일에서 열기</button></div>
+<div class="mailhead"><h1>${esc(x.subject || '(제목 없음)')}</h1><div><b>${esc(x.name || x.addr || '')}</b>${x.name && x.addr ? ` &lt;${esc(x.addr)}&gt;` : ''}<span>${x.time ? stamp(x.time) : ''}</span></div></div><div id="mail-assist">${assist(x.assist)}</div>${body}`;
   }
   function view(st) {
     if (!st.open) return '';
@@ -423,14 +456,6 @@ a{color:#1e6fd9;text-decoration:none}
 ${EXAMPLES.map((e) => `<button type="button" class="ex" data-act="ask-ex" data-text="${esc(e)}">${esc(e)}</button>`).join('')}
 <span class="fl">메일을 찾고, 편지함에 대해 답하고, 메일을 써 둬요. 보내기와 지우기는 직접 눌러요.</span>`;
   }
-  function popReading(st) {
-    const x = st.reading;
-    const [t, c] = ddayTag(x);
-    const line = x.secure ? '보안메일이라 열어서 확인해야 해요.' : (x.sum || [x.label, day(x.date), won(x.amount)].filter(Boolean).join(' · '));
-    return `<div style="margin-top:8px"><span class="tag ${c}">${t}</span><span class="tag">${esc(x.label || '')}</span></div><div style="font-size:15px;font-weight:700;margin-top:8px">${esc(line)}</div>
-<div style="font-size:13px;color:#757575;margin-top:4px">${esc(x.sender)} · ${esc(x.subject)}</div>
-<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">${x.manage ? `<a class="pri" href="${esc(x.manage)}" target="_blank" rel="noopener noreferrer">구독 관리 페이지 열기</a>` : ''}${x.date ? `<button type="button" class="chip" data-act="ics" data-id="${esc(x.id)}">일정 추가</button>` : ''}<button type="button" class="chip" data-act="done" data-id="${esc(x.id)}">챙겼어요</button><button type="button" class="chip" data-act="tab" data-tab="due">마감·납부로 돌아가기</button></div>`;
-  }
   function float(st) {
     let pop = '';
     const head = (t) => `<div style="display:flex;align-items:center"><h2>${t}</h2><button type="button" class="x" data-act="pop-close" aria-label="닫기">✕</button></div>`;
@@ -443,7 +468,6 @@ ${EXAMPLES.map((e) => `<button type="button" class="ex" data-act="ask-ex" data-t
 <div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="pri" data-act="group-yes">묶기</button><button type="button" class="chip" data-act="group-no">괜찮아요</button></div>
 <span class="fl">메일은 옮기거나 지우지 않아요. 왼쪽 Agent 분류함에 함이 생기고, 이 메일들은 분석에서 빼요.</span></div>`;
     }
-    else if (st.pop === 'reading' && st.reading) pop = `<div class="pop" role="dialog" aria-label="Agent 요약">${head('Agent 요약')}${popReading(st)}</div>`;
     const toast = st.toast ? `<div class="toast" role="status"><span>${esc(st.toast.text)}</span>${st.toast.undo ? '<button type="button" data-act="undo">되돌리기</button>' : ''}</div>` : '';
     const otp = st.otp ? `<div class="toast" role="status" style="bottom:150px"><span>${esc(st.otp.sender)} 인증번호 <b style="font-size:16px;letter-spacing:1px">${esc(st.otp.code)}</b></span><button type="button" data-act="otp-copy">복사</button><button type="button" data-act="otp-close" aria-label="닫기">✕</button></div>` : '';
     const bub = st.pop ? '' : `<button type="button" class="bub" data-act="${st.prefs.seenIntro ? 'fab' : 'demo'}">${st.prefs.seenIntro ? 'Agent에게 시키기' : 'Agent 분류함이 생겼어요 · 데모 보기'}</button>`;
@@ -470,5 +494,5 @@ ${EXAMPLES.map((e) => `<button type="button" class="ex" data-act="ask-ex" data-t
 </div></div>`;
   }
 
-  HMA.ui = { CSS, PAGE_CSS, BOXES, CHARS, SLIDES, model, menu, view, float, demo, mailSum, won, day, stamp };
+  HMA.ui = { CSS, PAGE_CSS, BOXES, CHARS, SLIDES, model, menu, view, float, demo, assist, replyBar, won, day, stamp };
 })();

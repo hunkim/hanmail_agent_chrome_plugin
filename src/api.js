@@ -59,6 +59,18 @@
       return j.contents || '';
     },
 
+    // 메일 한 통의 머리 정보와 본문. 읽음 표시는 바뀌지 않는다.
+    async mail(id) {
+      const j = await getJson('/v2/mails/' + encodeURIComponent(id));
+      return { id: j.id || id, folderId: j.folderId, labelIds: j.labelIds || [], subject: j.subject || '', recvTime: j.recvTime, from: j.from || {}, to: j.to, html: j.contents || '' };
+    },
+
+    // 메일함 목록. 사용자가 만든 메일함은 type이 'user'다.
+    async folders() {
+      const j = await getJson('/v2/folders');
+      return Array.isArray(j) ? j : [];
+    },
+
     async bodies(ids, onProgress) {
       const result = {};
       let done = 0;
