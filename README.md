@@ -2,6 +2,8 @@
 
 다음 메일(mail.daum.net) 왼쪽 메뉴에 **Agent 분류함**을 더합니다. 새 화면을 배우지 않아도 되도록, 받은메일함과 같은 모양의 메일함 다섯 개로 보여 줍니다.
 
+**설치: [크롬 웹 스토어에서 받기](https://chromewebstore.google.com/detail/igcajeeihicemehkilcgnplkgkplagfe)**
+
 | 오늘 챙길 것 | 마감·납부 | 구독관리 |
 |---|---|---|
 | ![오늘 챙길 것](docs/screens/1-today.jpg) | ![마감·납부](docs/screens/2-due.jpg) | ![구독관리](docs/screens/3-subs.jpg) |
@@ -34,6 +36,10 @@
 조사한 기능 100개 가운데 무엇을 만들었고 무엇이 남았는지는 [구현한 기능과 남은 기능](#구현한-기능과-남은-기능)에 정리했습니다.
 
 ## 설치
+
+[크롬 웹 스토어](https://chromewebstore.google.com/detail/igcajeeihicemehkilcgnplkgkplagfe)에서 "Chrome에 추가"를 누른 다음, 로그인한 상태로 https://mail.daum.net 을 엽니다.
+
+저장소의 코드를 직접 불러오려면 다음 순서로 합니다.
 
 1. 크롬에서 `chrome://extensions`를 엽니다.
 2. 오른쪽 위 "개발자 모드"를 켭니다.
