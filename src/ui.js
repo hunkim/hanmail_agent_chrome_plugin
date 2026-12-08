@@ -43,7 +43,10 @@
     const todos = (d.todos || []).filter((x) => !st.done.has(x.id));
     const waiting = (d.waiting || []).filter((x) => !st.done.has(x.id));
     const sum = (max) => live.filter((x) => x.dday != null && x.dday >= 0 && x.dday <= max && x.amount).reduce((a, x) => a + x.amount, 0);
-    return { live, urgent, replies, todos, waiting, week: sum(7), month: sum(30), counts: { today: urgent.length + replies.length + todos.length + waiting.length, due: live.length, subs: d.subs.length, ledger: 0, ads: d.ads.total } };
+    // 챙긴 것으로 표시해 목록에서 뺀 메일. 오늘 챙길 것 아래에서 다시 보여 줄 수 있다.
+    const ids = new Set();
+    const doneList = [...d.deadlines, ...d.replies, ...(d.todos || []), ...(d.waiting || [])].filter((x) => st.done.has(x.id) && !ids.has(x.id) && ids.add(x.id));
+    return { live, urgent, replies, todos, waiting, doneList, week: sum(7), month: sum(30), counts: { today: urgent.length + replies.length + todos.length + waiting.length, due: live.length, subs: d.subs.length, ledger: 0, ads: d.ads.total } };
   }
 
   // ---------- 왼쪽 메뉴에 끼워 넣는 Agent 분류함 ----------
@@ -112,6 +115,11 @@ a{color:#1e6fd9;text-decoration:none}
 .tag.b{color:#1e6fd9;border-color:#1e6fd9}
 .amt{width:104px;flex:none;text-align:right;color:#111;font-weight:700;white-space:nowrap}
 .dt{width:120px;flex:none;text-align:right;padding-right:4px;font-size:13px;color:#767676;white-space:nowrap}
+.rw{position:relative}
+.rw .ck{position:absolute;left:6px;top:50%;margin-top:-15px;width:30px;height:30px;padding:0;border:0;border-radius:15px;background:none;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.rw .ck:hover{background:#eaf3ff}.rw .ck:hover svg,.rw .ck.on svg{stroke:#1e84ff}
+.rw.bye{opacity:0;transition:opacity .18s}
+.rw.off .row,.rw.off .row b{color:#9e9e9e;font-weight:400}
 .sec{height:30px;display:flex;align-items:center;padding-left:11px;font-size:12px;font-weight:700;color:#757575;border-bottom:1px solid #f2f2f2;background:#fafafa}
 .note{padding:16px 11px;font-size:13px;color:#757575;line-height:1.7}
 .pad{padding-left:11px}
@@ -163,10 +171,13 @@ a{color:#1e6fd9;text-decoration:none}
     if (x.dday === 0) return ['오늘', 'r'];
     return ['D-' + x.dday, x.dday <= 1 ? 'r' : x.dday <= 7 ? 'b' : ''];
   };
-  function dueRow(x) {
+  // 챙길 메일 한 줄. 왼쪽 동그라미를 누르면 챙긴 것으로 표시하고 목록에서 뺀다. 한 번 연 메일은 굵게 보여 주지 않는다.
+  const ckRow = (x, bold, attrs, inner) => `<div class="rw"><button type="button" class="row go${bold ? ' un' : ''}" ${attrs}><span class="ic"></span>${inner}</button><button type="button" class="ck" data-act="done" data-id="${esc(x.id)}" title="챙겼어요 · 목록에서 빼기" aria-label="챙겼어요: ${esc(x.subject)}">${svg(ICON.check, '#9e9e9e')}</button></div>`;
+  const openAttrs = (x) => `data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}"`;
+  function dueRow(x, st) {
     const [t, c] = ddayTag(x);
     const sum = (x.secure ? '보안메일이라 열어서 확인해야 해요' : (x.sum || [x.label, day(x.date)].filter(Boolean).join(' · '))) + (x.delta ? ` · 지난번보다 ${won(x.delta)} 올랐어요` : '');
-    return `<button type="button" class="row go un" data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}">${mailIcon}<span class="fr">${esc(x.sender)}</span><span class="sj"><span class="tag ${c}">${t}</span><b>${esc(x.subject)}</b><em> — ${esc(sum)}</em></span><span class="amt"${x.fx ? ` title="${esc(x.fx)}을 오늘 환율로 환산"` : ''}>${x.fx ? '약 ' : ''}${won(x.amount)}</span><span class="dt">${stamp(x.recv)}</span></button>`;
+    return ckRow(x, !st.seen.has(x.id), openAttrs(x), `<span class="fr">${esc(x.sender)}</span><span class="sj"><span class="tag ${c}">${t}</span><b>${esc(x.subject)}</b><em> — ${esc(sum)}</em></span><span class="amt"${x.fx ? ` title="${esc(x.fx)}을 오늘 환율로 환산"` : ''}>${x.fx ? '약 ' : ''}${won(x.amount)}</span><span class="dt">${stamp(x.recv)}</span>`);
   }
   const notice = (tag, html) => `<div class="row pad"><span class="sj" style="color:#111"><span class="tag b">${tag}</span>${html}</span></div>`;
   const sec = (t) => `<div class="sec">${t}</div>`;
@@ -175,18 +186,18 @@ a{color:#1e6fd9;text-decoration:none}
   function vToday(st, m) {
     const now = new Date();
     let h = notice('오늘', `${day(now)} · 챙길 메일 ${m.counts.today}통${m.week ? ` · 이번 주에 나갈 돈은 약 <b>${won(m.week)}</b>이에요.` : ''}`);
-    if (m.urgent.length) h += sec('지금 챙기세요') + m.urgent.map(dueRow).join('');
+    if (m.urgent.length) h += sec('지금 챙기세요') + m.urgent.map((x) => dueRow(x, st)).join('');
     if (m.replies.length) {
       h += sec('답장이 필요해 보여요') + m.replies.map((x) =>
-        `<button type="button" class="row go un" data-act="reply" data-id="${esc(x.id)}">${mailIcon}<span class="fr">${esc(x.sender)}</span><span class="sj"><span class="tag b">답장</span><b>${esc(x.subject)}</b><em> — ${esc(x.sum || '')}</em></span><span class="amt">답장 쓰기 ›</span><span class="dt">${stamp(x.recv)}</span></button>`).join('');
+        ckRow(x, !st.seen.has(x.id), `data-act="reply" data-id="${esc(x.id)}"`, `<span class="fr">${esc(x.sender)}</span><span class="sj"><span class="tag b">답장</span><b>${esc(x.subject)}</b><em> — ${esc(x.sum || '')}</em></span><span class="amt">답장 쓰기 ›</span><span class="dt">${stamp(x.recv)}</span>`)).join('');
     }
     if (m.todos.length) {
       h += sec('처리할 요청') + m.todos.map((x) =>
-        `<button type="button" class="row go un" data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}">${mailIcon}<span class="fr">${esc(x.sender)}</span><span class="sj"><span class="tag b">요청</span><b>${esc(x.subject)}</b>${x.sum ? `<em> — ${esc(x.sum)}</em>` : ''}</span><span class="amt">열어 보기 ›</span><span class="dt">${stamp(x.recv)}</span></button>`).join('');
+        ckRow(x, !st.seen.has(x.id), openAttrs(x), `<span class="fr">${esc(x.sender)}</span><span class="sj"><span class="tag b">요청</span><b>${esc(x.subject)}</b>${x.sum ? `<em> — ${esc(x.sum)}</em>` : ''}</span><span class="amt">열어 보기 ›</span><span class="dt">${stamp(x.recv)}</span>`)).join('');
     }
     if (m.waiting.length) {
       h += sec('답을 기다리고 있어요') + m.waiting.map((x) =>
-        `<button type="button" class="row go" data-act="nudge" data-id="${esc(x.id)}">${mailIcon}<span class="fr">${esc(x.to.name || x.to.addr)}</span><span class="sj"><span class="tag">${x.days}일째</span><b>${esc(x.subject)}</b><em> — 보낸 뒤로 답이 없어요</em></span><span class="amt">확인 메일 쓰기 ›</span><span class="dt">${stamp(x.sent)}</span></button>`).join('');
+        ckRow(x, false, `data-act="nudge" data-id="${esc(x.id)}"`, `<span class="fr">${esc(x.to.name || x.to.addr)}</span><span class="sj"><span class="tag">${x.days}일째</span><b>${esc(x.subject)}</b><em> — 보낸 뒤로 답이 없어요</em></span><span class="amt">확인 메일 쓰기 ›</span><span class="dt">${stamp(x.sent)}</span>`)).join('');
     }
     const ship = st.data.deliveries || [];
     if (ship.length) {
@@ -194,6 +205,10 @@ a{color:#1e6fd9;text-decoration:none}
         `<button type="button" class="row go" data-act="open" data-id="${esc(x.id)}" data-folder="${esc(x.folderId)}">${mailIcon}<span class="fr">${esc(x.merchant)}</span><span class="sj"><span class="tag${x.dday != null && x.dday <= 1 ? ' b' : ''}">${x.dday == null ? '배송 중' : x.dday === 0 ? '오늘 도착' : x.dday === 1 ? '내일 도착' : day(x.date) + ' 도착'}</span>${esc(x.subject)}</span><span class="dt">${stamp(x.recv || x.date)}</span></button>`).join('');
     }
     if (!m.counts.today) h += note('오늘 챙길 메일이 없어요. 새 메일이 오면 다시 살펴볼게요.');
+    if (m.doneList.length) {
+      h += note(`챙긴 메일 ${m.doneList.length}통은 목록에서 뺐어요. 답장을 보낸 메일과 날짜가 지난 메일도 저절로 빠져요. <a href="#" data-act="done-list">${st.showDone ? '접기' : '다시 보기'}</a>`);
+      if (st.showDone) h += m.doneList.map((x) => `<div class="rw off"><button type="button" class="row go" ${openAttrs(x)}><span class="ic"></span><span class="fr">${esc(x.sender || (x.to && (x.to.name || x.to.addr)) || '')}</span><span class="sj"><b>${esc(x.subject)}</b></span><span class="dt">${stamp(x.recv || x.sent)}</span></button><button type="button" class="ck on" data-act="undone" data-id="${esc(x.id)}" title="다시 챙길 것에 넣기" aria-label="다시 챙길 것에 넣기: ${esc(x.subject)}">${svg(ICON.check, '#1e84ff')}</button></div>`).join('');
+    }
     if (!st.aiOn && !m.replies.length) h += note(st.cfg && st.cfg.enabled ? '설정에 Upstage API 키를 넣으면 답장이 필요한 메일도 여기에 모아 드려요.' : 'AI 분류를 켜면 답장이 필요한 메일도 여기에 모아 드려요.');
     return h;
   }
@@ -209,7 +224,7 @@ a{color:#1e6fd9;text-decoration:none}
       ['그 이후', items.filter((x) => x.dday != null && x.dday > 7)],
       ['날짜가 지났거나 열어서 확인해야 하는 메일', items.filter((x) => x.dday == null || x.dday < 0)],
     ];
-    for (const [t, xs] of g) if (xs.length) h += sec(t) + xs.map(dueRow).join('');
+    for (const [t, xs] of g) if (xs.length) h += sec(t) + xs.map((x) => dueRow(x, st)).join('');
     return h;
   }
   const dueBar = (st, m) => [['all', '전체 ' + m.live.length], ['money', '돈이 나가요 ' + m.live.filter((x) => x.amount).length], ['date', '마감이 있어요 ' + m.live.filter((x) => !x.amount).length]]

@@ -18,13 +18,13 @@
   const st = {
     open: false, tab: 'today', mode: isLive ? 'live' : 'sample',
     loading: true, progress: '', error: null, data: null,
-    done: new Set(saved.done || []), adSel: new Set(), toast: null, lastMove: null,
+    done: new Set(saved.done || []), seen: new Set(saved.seen || []), adSel: new Set(), toast: null, lastMove: null,
     cfg: { enabled: true, key: '' }, aiOn: false, aiNote: '',
     prefs: { show: saved.show !== false, ch: saved.ch || 'nolgu', count: saved.count || 500, seenIntro: !!saved.seenIntro },
     dueFilter: 'all', subOpen: null, offer: null, groups: [], mail: null, pop: null, askText: '', chat: [], draft: null, reading: null, demo: null, composeMock: null,
     rect: { left: 251, top: 71 },
   };
-  const persist = () => { try { localStorage.setItem(STORE, JSON.stringify({ done: [...st.done], ...st.prefs })); } catch (e) {} };
+  const persist = () => { try { localStorage.setItem(STORE, JSON.stringify({ done: [...st.done].slice(-500), seen: [...st.seen].slice(-300), ...st.prefs })); } catch (e) {} };
 
   // ---------- 화면에 붙이기 ----------
   const host = document.createElement('div');
@@ -306,6 +306,7 @@
   function openMail(id, folder) {
     const m = findMail(id);
     if (!m) return st.mode === 'sample' ? toast('샘플 메일이라 열 수 없어요') : openOrig(id, folder);
+    st.seen.add(id); persist(); // 한 번 연 메일은 챙길 것 목록에서 굵게 보여 주지 않는다
     const sc = shadow.querySelector('[data-scroll]');
     if (sc) st.listScroll = sc.scrollTop;
     if (!st.open) { st.open = true; paintMenu(); }
@@ -347,6 +348,7 @@
     const folders = Object.assign({}, ...picked.map((c) => c.folders));
     try {
       if (st.mode === 'live') await HMA.api.move(ids, 'TRASH');
+      st.lastDone = null;
       st.lastMove = { ids, folders, mails: mailsCache.filter((m) => ids.includes(m.id)) };
       mailsCache = mailsCache.filter((m) => !ids.includes(m.id));
       sessionStorage.removeItem(CACHE);
@@ -551,17 +553,25 @@
     else if (a === 'close') closeView();
     else if (a === 'refresh') { sessionStorage.removeItem(CACHE); load(true); }
     else if (a === 'open') { if (ev) ev.preventDefault(); openMail(ds.id, ds.folder); }
-    else if (a === 'reply') draftReply(ds.id);
+    else if (a === 'reply') { st.seen.add(ds.id); persist(); draftReply(ds.id); }
     else if (a === 'mail-back') { st.mail = null; paintView(); const sc = shadow.querySelector('[data-scroll]'); if (sc) sc.scrollTop = st.listScroll || 0; }
     else if (a === 'mail-orig') { if (st.mail) openOrig(st.mail.id, st.mail.folder); }
     else if (a === 'done') {
-      st.done.add(ds.id); persist(); st.pop = null; st.reading = null; sessionStorage.removeItem(READING);
-      const fromMail = st.mail && st.mail.id === ds.id;
-      if (fromMail) st.mail = null; // 메일 보기에서 눌렀으면 목록으로 돌아간다
-      paint();
-      if (fromMail) { const sc = shadow.querySelector('[data-scroll]'); if (sc) sc.scrollTop = st.listScroll || 0; }
-      toast('챙긴 것으로 표시했어요');
+      // 챙긴 메일은 목록에서 뺀다. 줄을 잠깐 흐리게 한 뒤 빼고, 알림 줄에서 되돌릴 수 있다.
+      const finish = () => {
+        st.done.add(ds.id); persist(); st.pop = null; st.reading = null; sessionStorage.removeItem(READING);
+        const fromMail = st.mail && st.mail.id === ds.id;
+        if (fromMail) st.mail = null; // 메일 보기에서 눌렀으면 목록으로 돌아간다
+        paint();
+        if (fromMail) { const sc = shadow.querySelector('[data-scroll]'); if (sc) sc.scrollTop = st.listScroll || 0; }
+        st.lastDone = ds.id; st.lastMove = null;
+        toast('챙긴 것으로 표시하고 목록에서 뺐어요', true);
+      };
+      const rw = ev && ev.target.closest && ev.target.closest('.rw');
+      if (rw) { rw.classList.add('bye'); setTimeout(finish, 180); } else finish();
     }
+    else if (a === 'undone') { st.done.delete(ds.id); persist(); paint(); toast('다시 챙길 것에 넣었어요'); }
+    else if (a === 'done-list') { if (ev) ev.preventDefault(); st.showDone = !st.showDone; paintView(); }
     else if (a === 'due-filter') { st.dueFilter = ds.f; paintView(); }
     else if (a === 'sub-open') { st.subOpen = st.subOpen === ds.k ? null : ds.k; paintView(); }
     else if (a === 'csv') exportCsv();
@@ -573,7 +583,10 @@
     else if (a === 'ad-toggle') { st.adSel.has(ds.key) ? st.adSel.delete(ds.key) : st.adSel.add(ds.key); paintView(); }
     else if (a === 'ad-all') { const all = st.data.ads.campaigns; st.adSel = st.adSel.size === all.length ? new Set() : new Set(all.map((c) => c.key)); paintView(); }
     else if (a === 'ad-clean') cleanAds();
-    else if (a === 'undo') undoMove();
+    else if (a === 'undo') {
+      if (st.lastDone) { st.done.delete(st.lastDone); st.lastDone = null; persist(); st.toast = null; paint(); }
+      else undoMove();
+    }
     else if (a === 'group-yes') groupYes();
     else if (a === 'group-no') { if (st.offer) { groups.no.push(st.offer.key); saveGroups(); st.offer = null; paintFloat(); toast('알겠어요. 이 메일은 다시 묻지 않을게요.'); } }
     else if (a === 'group-off') groupOff(ds.key);
@@ -607,7 +620,7 @@
     }
     else if (a === 'wipe') {
       if (!window.confirm('분석 결과와 API 키를 지울까요? 메일은 지워지지 않아요.')) return;
-      st.cfg = { enabled: true, key: '' }; st.done = new Set();
+      st.cfg = { enabled: true, key: '' }; st.done = new Set(); st.seen = new Set();
       groups = { on: [], no: [], ai: {} }; saveGroups(); setGroups(); st.offer = null;
       sessionStorage.removeItem(CACHE); sessionStorage.removeItem(READING);
       Promise.all([HMA.llm.saveConfig(st.cfg), HMA.llm.store.set(HMA.llm.CACHE_KEY, {}), HMA.llm.store.set(BODIES, {}), HMA.llm.store.set(KEEP, {}), HMA.llm.store.set(SCAN, {})]).then(() => { persist(); load(true); toast('지웠어요'); });
