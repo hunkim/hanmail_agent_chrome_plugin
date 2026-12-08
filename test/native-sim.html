@@ -18,6 +18,8 @@
     <div class="reply_fast"><div class="quick_reply"><div class="box_reply" onclick="SIM.quick()" style="border:1px solid #e6e6e6;padding:14px;color:#999;cursor:pointer">빠른 답장을 하시려면 여기를 클릭해주세요.</div></div></div>
   </div>
   <div id="composer"></div>
+  <ul id="list" style="list-style:none;padding:0;margin:20px 0;border-top:1px solid #eee"></ul>
+  <div id="mail-list-summary" style="position:relative"></div>
   <pre id="log" style="font-size:12px;color:#777"></pre>
 </article>
 <script>
@@ -71,6 +73,16 @@
       const b = f.contentDocument.body, q = b.querySelector('blockquote'), dr = b.querySelector('[data-hma="draft"]');
       return { to: [...document.querySelectorAll('.address_info .box_address')].map((e) => e.textContent.replace(/x$/, '')), subject: $('mailSubject').value, draft: dr ? dr.innerText.trim() : null, quote: q ? q.innerText.trim().slice(0, 40) : null, text: b.innerText.trim().slice(0, 80), url: location.pathname + location.search };
     },
+    // 다음 메일 목록의 줄과 미리보기 층. preview(id): 그 줄에 마우스를 올려 미리보기가 뜬 것처럼 한다.
+    list() { $('list').innerHTML = box.map((m) => `<li class="mail_item" style="padding:6px 0;border-bottom:1px solid #eee"><input id="mCk-${m.id}" class="tf_check" type="checkbox"> <a class="link_subject" href="/top/${m.folderId}/${m.id}" onclick="return false"><strong class="tit_subject">${m.subject}</strong></a></li>`).join(''); },
+    preview(id) {
+      const li = $('mCk-' + id).closest('li');
+      li.querySelector('.tit_subject').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      const t = document.createElement('div'); t.innerHTML = box.find((x) => x.id === id).html;
+      $('mail-list-summary').innerHTML = `<div class="layer_box layer_summary" style="width:445px;border:1px solid #ccc;box-shadow:0 2px 8px rgba(0,0,0,.15)"><div class="info_preview" style="padding:4px 18px 16px 21px"><p class="txt_preview" style="font-size:13px;line-height:21px"></p><button class="btn_g btn_off">미리보기 끄기</button></div></div>`;
+      $('mail-list-summary').querySelector('.txt_preview').textContent = t.textContent.slice(0, 400);
+    },
+    unpreview() { $('mail-list-summary').innerHTML = ''; },
     // 다음 메일의 빠른 답장 칸과 같은 구조
     quick() {
       quickBox().innerHTML = '<div class="quick_reply"></div><div class="box_write" style="border:1px solid #e6e6e6"><div class="write_top" style="height:50px;line-height:50px;padding:0 14px;border-bottom:1px solid #ebeeee"><button class="btn_simplereply">답장</button> <span class="txt_mail">&lt;받는사람&gt;</span></div><div class="write_cont"><textarea id="fastWrite" class="tf_reply" style="width:100%;height:150px;border:0;box-sizing:border-box;padding:14px;font:inherit"></textarea></div><button class="btn_g btn_submit" onclick="SIM.log(\'보내기(시험이라 보내지 않음)\')">보내기</button><button class="btn_g" onclick="SIM.show(location.pathname.split(\'/\')[3])">취소</button></div>';
@@ -122,5 +134,5 @@
 <script src="../src/compose.js"></script>
 <script src="../src/ui.js"></script>
 <script src="../src/main.js"></script>
-<script>SIM.show((location.hash || '#M1').slice(1)); // 주소를 메일 읽기 화면 꼴로 바꾸므로 스크립트를 다 불러온 뒤에 한다</script>
+<script>SIM.list(); SIM.show((location.hash || '#M1').slice(1)); // 주소를 메일 읽기 화면 꼴로 바꾸므로 스크립트를 다 불러온 뒤에 한다</script>
 </body>

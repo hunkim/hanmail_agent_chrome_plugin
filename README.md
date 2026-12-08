@@ -18,11 +18,12 @@
 
 - **오늘 챙길 것**: 오늘·내일 마감인 메일, 답장이 필요한 메일, 처리할 요청(아직 지나지 않은 캘린더 초대와 새 시간 제안, 문서·폴더 공유 요청, 문서에서 나에게 할당된 작업, 전자서명 요청), 내가 보내고 이틀 넘게 답을 못 받은 메일, 오는 중인 택배를 모읍니다. 줄을 누르면 메일 내용을 바로 보여 주고, "답장 쓰기"나 "확인 메일 쓰기"를 누르면 초안을 메일쓰기 창에 넣습니다. 답장은 원문과 같은 말(영어 메일이면 영어)로 쓰고, 그 메일을 열어 다음 메일의 [답장]으로 창을 열기 때문에 받는사람·원본 메일 인용·대화 묶음이 다음 메일 답장과 똑같습니다([답장]을 찾지 못하면 새 메일로 쓰고 원문을 인용해 붙입니다). 참조로만 받은 메일, 이미 답장한 메일, 내가 보낸 메일, 캘린더 수락·거절 알림은 빼고, 다 챙긴 메일은 줄 왼쪽 동그라미(또는 메일을 열어 "챙겼어요")를 누르면 목록에서 내립니다. 바로 되돌릴 수 있고, 내린 메일은 목록 아래 "다시 보기"에서 찾을 수 있습니다. 한 번 연 메일은 굵게 보여 주지 않습니다.
 - **마감·납부**: 납부, 대출 만기, 자동 갱신, 무료 체험 종료, 요금 인상, 소멸·만료, 신청 마감, 예약, 반품 기한(배송 완료 후 7일)을 날짜순으로 보여 줍니다. 청구 금액이 지난번보다 크게 오르면 표시하고, 메일을 열어 "일정 추가"를 누르면 캘린더 파일(.ics)로 내려받습니다.
-- **구독관리**: 돈이 나가는 구독과 내 메일 주소에 연결된 서비스를 보여 줍니다. 구독·납부·결제 줄은 그렇게 본 근거 메일(결제·갱신·청구 메일)과 그 메일을 보낸 이름을 보여 주고, 같은 주소에서 온 다른 메일은 끼어들지 않습니다. 관리 페이지를 아는 곳은 "해지·관리" 단추가 붙습니다.
+- **구독관리**: 돈이 나가는 구독과 내 메일 주소에 연결된 서비스를 보여 줍니다. 구독·납부·결제 줄은 그렇게 본 근거 메일(결제·갱신·청구 메일)과 그 메일을 보낸 이름을 보여 주고, 같은 주소에서 온 다른 메일은 끼어들지 않습니다. 관리 페이지를 아는 곳은 "해지·관리" 단추가 붙습니다. "광고만 오는 곳"은 줄마다 "정리"를 누르면 [수신거부](그 광고의 수신거부 페이지 열기), [프로모션함으로 옮기기], [스팸메일함으로 옮기기]가 나오고, 그곳에서 온 메일을 한꺼번에 옮깁니다. 바로 되돌릴 수 있습니다. 앞으로 올 메일까지 막지는 않으므로, 계속 막으려면 다음 메일의 [스팸신고]나 [이동 › 메일함으로 계속 이동]을 쓰면 됩니다.
 - **가계부**: 메일로 받은 영수증과 결제 알림으로 이번 달 지출을 정리합니다. 외화 결제는 오늘 환율로 환산해 "약 ○원"으로 보여 줍니다(AI를 켠 경우). 표(CSV)로 내보낼 수 있습니다.
 - **광고 모음**: 발신자 이름만 바꿔 반복해서 오는 광고를 내용 기준으로 묶어 한 번에 휴지통으로 옮깁니다. 되돌릴 수 있습니다. 줄을 누르면 묶음에서 가장 최근에 온 광고를 보여 주고, 지울 묶음은 왼쪽 상자로 고릅니다. 묶음마다 "수신거부"를 누르면 그 광고의 수신거부 페이지를 새 탭으로 엽니다.
 - **둥둥이(Agent에게 시키기)**: 오른쪽 아래 캐릭터(대식·샤희·놀구·깡태 중 선택)를 누르고 "어제 주문한 거 환불 요청 메일 써 줘"처럼 시키면, 관련 메일을 찾아 그 메일에 대한 답장으로 써 둡니다. 다음 메일의 [답장] 창에 넣기 때문에 원본 메일 인용이 그대로 남고, 찾은 메일이 영어면 한국어로 시켜도 영어로 씁니다. 다른 메일을 쓰고 있는 창이 열려 있으면 덮어쓰지 않고, 초안을 말풍선에 두었다가 [메일쓰기 창에 넣기]를 누르면 넣습니다. "확인 메일 쓰기"로 쓴 메일에도 내가 보냈던 원문을 아래에 붙입니다. **보내기는 누르지 않습니다.**
-- **메일을 열면 돕기**: 다음 메일 읽기 화면에서든 Agent 화면에서든 메일을 열면 본문 위에 도움 줄이 붙습니다. 긴 메일(본문 700자 이상)이나 앞 메일이 두 통 이상 인용된 대화는 2~4줄로 요약하고(AI를 켠 경우, "(광고)" 메일 제외), 메일 내용에 맞는 다음 행동을 단추로 권합니다. 마감이 있으면 [일정 추가]·[챙겼어요], 광고면 [수신거부]·[스팸메일함으로 옮기기], 자주 오는 알림이면 [함으로 묶기], 같은 곳에서 온 메일을 내 메일함에 모아 뒀으면 [그 메일함으로 옮기기]입니다. 옮긴 메일은 바로 되돌릴 수 있고, 도울 것이 없는 짧은 메일에는 아무것도 붙이지 않습니다.
+- **메일을 열면 돕기**: 다음 메일 읽기 화면에서든 Agent 화면에서든 메일을 열면 본문 위에 도움 줄이 붙습니다. 긴 메일(본문 700자 이상)이나 앞 메일이 두 통 이상 인용된 대화는 2~4줄로 요약하고(AI를 켠 경우, "(광고)" 메일 제외), 메일 내용에 맞는 다음 행동을 단추로 권합니다. 마감이 있으면 [일정 추가]·[챙겼어요], 광고면 [수신거부]·[스팸메일함으로 옮기기], 자주 오는 알림이면 [함으로 묶기], 같은 곳에서 온 메일을 내 메일함에 모아 뒀으면 [그 메일함으로 옮기기]입니다. 광고에는 [프로모션함으로 옮기기]도 권합니다. 옮긴 메일은 바로 되돌릴 수 있고, 도울 것이 없는 짧은 메일에는 아무것도 붙이지 않습니다.
+- **미리보기에 요약**: 다음 메일 목록에서 줄에 마우스를 올리면 뜨는 미리보기(다음 메일의 기능)에도, 긴 메일이면 본문 앞부분 위에 요약을 붙입니다(AI를 켠 경우, "(광고)" 메일 제외). 한 번 요약한 메일은 다시 요약하지 않습니다.
 - **답장 후보 단추**: 다음 메일에서 [답장]을 누르거나 빠른 답장 칸을 열면, 그 메일에 할 만한 답 세 가지(예: 참석할게요 / 다른 시간 제안 / 확인 후 답할게요)를 단추로 보여 줍니다. 누르면 답장 칸에 본문을 써 넣고, 다른 단추를 누르면 바꿔 끼웁니다. 직접 쓴 글은 지우지 않으며, **보내기는 누르지 않습니다.** 회신을 받지 않는 주소(no-reply)와 "(광고)" 메일에는 후보를 만들지 않습니다.
 - **인증번호**: 방금 온 인증번호 메일은 번호를 화면 아래에 띄워 바로 복사할 수 있습니다.
 - **모든 함이 같은 방식**: 어느 함에서든 줄을 누르면 그 메일을 바로 보여 줍니다. 줄은 왼쪽 아이콘(메일, 챙김 동그라미, 선택 상자), 보낸 곳, 제목과 요약, 금액, 날짜 순서로 같고, 따로 누르는 일(답장 쓰기, 확인 메일 쓰기, 해지·관리, 수신거부)은 금액 칸 자리의 단추 하나로만 둡니다. 동그라미가 있는 메일은 메일 보기에서도 "챙겼어요"로 내릴 수 있습니다.
@@ -50,7 +51,7 @@ python3 -m http.server 8765
 Agent 분류함 옆 톱니 → Upstage API 키를 넣고 저장합니다. AI 분류는 기본으로 켜져 있어 키만 넣으면 동작합니다. 답장 초안과 "Agent에게 시키기"는 AI를 켜야 동작합니다. 키는 이 브라우저의 확장 프로그램 저장소에만 보관합니다.
 
 - "(광고)" 표시가 붙은 메일과 프로모션함 메일은 보내지 않습니다.
-- 나머지 메일은 발신자, 제목, 본문 앞부분 700자(초안을 쓸 때는 해당 메일 1,500자, 긴 메일을 열어 요약할 때는 그 메일 6,000자)를 Upstage API로 보냅니다. 자주 오는 알림을 묶을지 판단할 때는 그 묶음의 보낸 주소·이름과 최근 제목 8개만 보냅니다.
+- 나머지 메일은 발신자, 제목, 본문 앞부분 700자(초안을 쓸 때는 해당 메일 1,500자, 긴 메일을 열거나 목록에서 미리보기로 볼 때 요약하려고 그 메일 6,000자)를 Upstage API로 보냅니다. 자주 오는 알림을 묶을지 판단할 때는 그 묶음의 보낸 주소·이름과 최근 제목 8개만 보냅니다.
 - 받는 주소는 AI가 정하지 않고 원문 메일의 발신 주소를 씁니다. 메일을 보내거나 지우는 동작은 AI가 하지 않습니다.
 
 ## 정확도
@@ -129,7 +130,7 @@ SOLAR_API_KEY=... node test/eval.js
 | # | 기능 | 트리거 | 자율성 | 지원 제품 | 근거 | 대표 출처 | 이 확장 |
 |---|---|---|---|---|---|---|---|
 | 1 | 받은편지함·미읽음 요약 | OD/SCH | R | Poke, Martin, Lindy, Manus, ChatGPT, Claude, GenMail, OpenClaw, Copilot, Instinct, Pickle, Muse | 강 | [GenMail](https://www.genspark.ai/helpcenter/genmail), [TechCrunch](https://techcrunch.com/2026/04/08/poke-makes-ai-agents-as-easy-as-sending-a-text/) | △ "오늘 중요한 메일" 질문 |
-| 2 | 긴 스레드 요약(상단 자동 카드 포함) | OD/EVT | R | Gmail(무료, 한국어), Yahoo(한 줄 요약), Outlook, Apple Mail, Zoho, 네이버웍스, Superhuman, Shortwave | 강 | [Google](https://blog.google/products-and-platforms/products/gmail/gmail-is-entering-the-gemini-era/), [Yahoo](https://www.yahooinc.com/press/yahoo-mail-launches-a-new-app-experience-with-mobile-first-ai-features) | ○ 긴 메일·앞 메일이 인용된 메일을 열면 상단에 요약(다음 메일 읽기 화면에도) |
+| 2 | 긴 스레드 요약(상단 자동 카드 포함) | OD/EVT | R | Gmail(무료, 한국어), Yahoo(한 줄 요약), Outlook, Apple Mail, Zoho, 네이버웍스, Superhuman, Shortwave | 강 | [Google](https://blog.google/products-and-platforms/products/gmail/gmail-is-entering-the-gemini-era/), [Yahoo](https://www.yahooinc.com/press/yahoo-mail-launches-a-new-app-experience-with-mobile-first-ai-features) | ○ 긴 메일·앞 메일이 인용된 메일을 열면 상단에 요약(다음 메일 읽기 화면과 목록 미리보기에도) |
 | 3 | 메일함 전체 자연어 Q&A·의미 검색 | OD | R | Gmail AI Overviews, ChatGPT, Claude, Copilot, Shortwave, Superhuman Ask AI, GenMail, Extra, Zero | 강 | [Google](https://blog.google/products-and-platforms/products/gmail/gmail-is-entering-the-gemini-era/), [Shortwave](https://www.shortwave.com/pricing/) | ○ Agent에게 시키기 |
 | 4 | 기본 카테고리 자동 분류(답장 필요/회신 대기/FYI/마케팅) | EVT | F | Fyxer, Jace, Superhuman, Cora, Inbox Zero, Spark, Apple(4분류), GenMail(5분류), Perplexity | 강 | [Superhuman](https://blog.superhuman.com/introducing-email-assistant/), [Jace](https://jace.ai) | ○ 답장 필요·광고 분류 |
 | 5 | 평문 커스텀 라벨·AI 필터 | EVT | F | Shortwave AI filters, Jace, Superhuman, Inbox Zero AI Rules, Martin Email Triage, Cora, Notion Mail(종료) | 강 | [Shortwave](https://www.shortwave.com/pricing/), [Inbox Zero](https://raw.githubusercontent.com/elie222/inbox-zero/main/README.md) | △ 자주 오는 알림을 함으로 묶기(규칙을 직접 쓰지는 못함) |
@@ -233,7 +234,7 @@ SOLAR_API_KEY=... node test/eval.js
 | 68 | 무승인 자율 발송 | EVT/SCH | F | ChatGPT "Allow all", Claude Auto mode, dots, GenMail auto-run, Jace opt-in auto-send, OpenClaw, Instinct(무승인 발송 사례) | 중 | [eesel](https://www.eesel.ai/blog/chatgpt-for-gmail), [Jace](https://jace.ai/blog/jace-ai-the-email-assistant-that-actually-gets-your-inbox-right) | ✕ |
 | 69 | FAQ·지원함 자동 답장(복잡 건 이관) | EVT | F | OpenClaw+AgentMail, Front Autopilot(2차 출처) | 중 | [AgentMail](https://www.agentmail.to/blog/openclaw-email-automation-use-cases) | ✕ |
 | 70 | 예약 발송, 실행 취소(Undo send) | OD | A | GenMail | 강 | [GenMail](https://www.genspark.ai/helpcenter/genmail) | ✕ |
-| 71 | 라벨·보관·읽음·휴지통 일괄 정리 | OD/EVT | A→F | Gemini in Gmail(1만 스레드 한도, 검색요약), ChatGPT, Claude, Muse, Pickle, Spark, Apple Siri, GenMail Skills, Superhuman Auto Archive, Zoho Cleanup Agent | 강 | [Google Help](https://support.google.com/mail/answer/14355636), [Superhuman](https://blog.superhuman.com/introducing-email-assistant/) | △ 광고 묶음 휴지통, 연 메일을 스팸메일함·내 메일함으로 옮기기 제안(되돌리기) |
+| 71 | 라벨·보관·읽음·휴지통 일괄 정리 | OD/EVT | A→F | Gemini in Gmail(1만 스레드 한도, 검색요약), ChatGPT, Claude, Muse, Pickle, Spark, Apple Siri, GenMail Skills, Superhuman Auto Archive, Zoho Cleanup Agent | 강 | [Google Help](https://support.google.com/mail/answer/14355636), [Superhuman](https://blog.superhuman.com/introducing-email-assistant/) | △ 광고 묶음 휴지통, 광고만 오는 곳의 메일을 프로모션함·스팸메일함으로 한꺼번에 옮기기, 연 메일 옮기기 제안(되돌리기) |
 | 72 | 뉴스레터 원클릭·일괄 수신거부 | OD | A | Gmail Manage subscriptions(사업자가 대리 전송), Yahoo, ChatGPT, Muse, Instinct, Inbox Zero, Canary, Extra, 에이전틱 브라우저 | 강 | [Google Help](https://support.google.com/mail/answer/15621070), [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html) | △ 수신거부 페이지 열기(누르는 것은 사용자), 연 광고 메일 상단에서도 |
 | 73 | 자연어 → 받은편지함 규칙·필터 생성 | OD | A | Outlook(Frontier), Claude(필터), Shortwave, Fyxer Flows | 강 | [Microsoft](https://techcommunity.microsoft.com/blog/Outlook/copilot-in-outlook-new-agentic-experiences-for-email-and-calendar/4514601) | ✕ |
 | 74 | 캘린더 이벤트·할 일 등록, 잠정 홀드 | EVT/OD | D~A(일부 자동) | Gmail(Tasks 리마인더, schema.org 자동 등록), Yahoo, Apple, Martin "Forward to Martin", Manus, GenMail AI booking, Pickle, Jace | 강 | [Google](https://blog.google/products-and-platforms/products/gmail/new-gmail-summary-cards/), [Manus](https://manus.im/docs/features/mail-manus) | △ 캘린더 파일(.ics)로 내보내기 |
@@ -266,6 +267,6 @@ SOLAR_API_KEY=... node test/eval.js
 ## 알려진 한계
 
 - 프로토타입입니다. 다음 메일의 비공개 내부 API와 화면 구조에 의존하므로 다음 메일이 바뀌면 동작하지 않을 수 있습니다.
-- 편지함을 바꾸는 호출(광고를 휴지통으로 옮기기, 연 메일을 스팸메일함이나 내 메일함으로 옮기기)은 실제 편지함에서 시험하지 않았습니다. 샘플 화면에서만 확인했습니다.
+- 편지함을 바꾸는 호출(광고를 휴지통으로 옮기기, 메일을 스팸메일함·프로모션함·내 메일함으로 옮기기)은 실제 편지함에서 시험하지 않았습니다. 샘플 화면에서만 확인했습니다.
 - 메일을 열었을 때 붙는 도움 줄과 답장 후보 단추는 다음 메일 읽기 화면의 구조에 맞춰 끼워 넣습니다. 실제 화면에서 자리는 확인했지만, 다음 메일이 화면을 바꾸면 붙지 않을 수 있습니다.
 - 보안메일(암호가 걸린 첨부 명세서)은 내용을 읽지 못합니다.

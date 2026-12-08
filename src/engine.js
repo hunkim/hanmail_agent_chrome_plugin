@@ -398,11 +398,12 @@
         const brand = BRANDS.find((b) => b.re.test(domain));
         svc.set(domain, {
           domain, name: brand ? brand.name : (tidyName(m.from.name) || domain), manage: brand ? brand.manage : null, brand: !!brand, ev: {},
-          knownSub: !!(brand && brand.sub), count: 0, adCount: 0, last: new Date(0), kinds: new Set(), monthly: null, sampleId: m.id, sampleFolder: m.folderId,
+          knownSub: !!(brand && brand.sub), count: 0, adCount: 0, box: {}, last: new Date(0), kinds: new Set(), monthly: null, sampleId: m.id, sampleFolder: m.folderId,
         });
       }
       const s = svc.get(domain);
       s.count++;
+      (s.box[m.folderId] = s.box[m.folderId] || []).push(m.id); // 메일함별 메일 id. 보낸 곳 단위로 옮길 때 쓴다
       const t = parseTime(m.recvTime);
       if (t > s.last) { s.last = t; s.sampleId = m.id; s.sampleFolder = m.folderId; s.sampleFrom = tidyName(m.from.name); s.sampleSubject = cleanSubject(m.subject); s.sampleSum = (L(m) && !SECURE_RE.test(fullText(m)) && L(m).sum) || ''; }
       return s;

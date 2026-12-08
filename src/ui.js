@@ -68,6 +68,7 @@
   // ---------- 왼쪽 메뉴에 끼워 넣는 Agent 분류함 ----------
   const PAGE_CSS = ASSIST_CSS + `
 #hma-assist .hma-as{margin:14px 0 6px}
+#hma-preview .hma-as{margin:10px 0 8px}
 #hma-replies .hma-as{border-radius:0}
 .reply_fast #hma-replies .hma-as{border-bottom:1px solid #ebeeee}
 .wrap_composer #hma-replies .hma-as{margin:8px 0;border-radius:6px}
@@ -102,6 +103,7 @@ body.hma-open .snb_mail li.on .link_mail{font-weight:400!important}
   const CSS = ASSIST_CSS + `
 :host{all:initial}
 #mail-assist .hma-as{margin:0 0 12px}
+.tidy .hma-as{margin:0 0 6px 34px;border-radius:0 0 6px 6px}
 *{box-sizing:border-box}
 .root{position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:2147483000;font-family:AppleSDGothicNeo-Regular,"Apple SD Gothic Neo","Malgun Gothic","맑은 고딕",dotum,sans-serif;font-size:14px;line-height:1.5;color:#111}
 .root>div>*{pointer-events:auto}
@@ -282,7 +284,20 @@ a{color:#1e6fd9;text-decoration:none}
       if (!xs.length) continue;
       const open = st.subOpen === k;
       h += `<button type="button" class="row go pad" data-act="sub-open" data-k="${k}" aria-expanded="${open}"><span class="sj" style="color:#111">${t}</span><span class="dt">${xs.length}곳 ${open ? '⌃' : '⌄'}</span></button>`;
-      if (open) h += xs.map((s) => line(s.mail, cols(s.label, '', s.mail.subject, [esc(s.mail.sum || ''), s.mail.n > 1 ? `외 ${s.mail.n - 1}통` : ''].filter(Boolean).join(' · '), null, s.mail.at))).join('');
+      if (open) h += xs.map((s) => {
+        const ad = k === 'ad';
+        const row = line(s.mail, cols(s.label, '', s.mail.subject, [esc(s.mail.sum || ''), s.mail.n > 1 ? `외 ${s.mail.n - 1}통` : ''].filter(Boolean).join(' · '), ad ? '' : null, s.mail.at),
+          ad ? { act: actBtn('정리', 'svc-tidy', `data-key="${esc(s.domain)}" aria-expanded="${st.tidy === s.domain}"`) } : {});
+        if (!ad || st.tidy !== s.domain) return row;
+        // 광고만 오는 곳: 수신거부하거나, 그곳에서 온 메일을 프로모션함이나 스팸메일함으로 한꺼번에 옮긴다.
+        const inbox = (s.box.INBOX || []).length, promo = (s.box.PROMOTION || []).length, key = s.domain;
+        const where = [inbox ? `받은메일함에 ${inbox}통` : '', promo ? `프로모션함에 ${promo}통` : ''].filter(Boolean).join(', ');
+        return row + `<div class="tidy">${assist({ tip: { tag: '광고', text: `${s.label}에서 온 메일이 ${where || '다른 메일함에만'} 있어요.`, acts: [
+          { label: '수신거부', act: 'tip-unsub', data: { id: s.mail.id } },
+          inbox && { label: `프로모션함으로 옮기기`, act: 'svc-move', data: { key, to: 'PROMOTION', name: '프로모션함' } },
+          inbox + promo && { label: '스팸메일함으로 옮기기', act: 'svc-move', data: { key, to: 'SPAM', name: '스팸메일함' } },
+        ].filter(Boolean) } })}</div>`;
+      }).join('');
     }
     return h;
   }

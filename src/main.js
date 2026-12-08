@@ -366,7 +366,7 @@
       if ((d.deliveries || []).some((x) => x.id === id)) return { tag: '택배', text: '오는 중인 택배예요.', acts: [done] };
     }
     if (m.folderId !== 'SENT' && (HMA.engine.isAd(m) || d.ads.campaigns.some((c) => c.ids.includes(id)))) {
-      return { tag: '광고', text: '광고 메일로 보여요.', acts: [{ label: '수신거부', act: 'tip-unsub', data: { id } }, m.folderId !== 'SPAM' && { label: '스팸메일함으로 옮기기', act: 'tip-move', data: { id, to: 'SPAM', name: '스팸메일함' } }].filter(Boolean) };
+      return { tag: '광고', text: '광고 메일로 보여요.', acts: [{ label: '수신거부', act: 'tip-unsub', data: { id } }, m.folderId === 'INBOX' && { label: '프로모션함으로 옮기기', act: 'tip-move', data: { id, to: 'PROMOTION', name: '프로모션함' } }, m.folderId !== 'SPAM' && { label: '스팸메일함으로 옮기기', act: 'tip-move', data: { id, to: 'SPAM', name: '스팸메일함' } }].filter(Boolean) };
     }
     const gk = HMA.engine.groupKey(m);
     const g = groups.on.find((x) => x.key === gk);
@@ -438,8 +438,30 @@
     if (el._html !== html) { el.innerHTML = html; el._html = html; }
   }
   const noReply = (addr) => /no-?reply|donotreply|do-not-reply/i.test(addr || '');
+  // 다음 메일 목록의 미리보기: 줄에 마우스를 올려 두면 다음 메일이 본문 앞부분을 띄운다. 긴 메일이면 그 위에 요약을 붙인다.
+  let hoverMail = null, previewMail = null, previewText = null, previewBox = null;
+  const previewWatch = new MutationObserver(() => paintPreview());
+  function trackHover(ev) {
+    const li = ev.target && ev.target.closest && ev.target.closest('li.mail_item');
+    const a = li && li.querySelector('a.link_subject');
+    const m = a && /\/top\/([^/]+)\/([^/?#]+)/.exec(a.getAttribute('href') || '');
+    if (m) hoverMail = { folder: decodeURIComponent(m[1]), id: decodeURIComponent(m[2]) };
+  }
+  function paintPreview() {
+    // 미리보기 칸은 목록 화면에 늘 있고, 미리보기가 뜰 때 안이 채워진다. 채워지는 때를 지켜본다.
+    const box = document.getElementById('mail-list-summary');
+    if (box !== previewBox) { previewWatch.disconnect(); previewBox = box; if (box) previewWatch.observe(box, { childList: true, subtree: true, characterData: true }); }
+    const p = box && box.querySelector('.info_preview .txt_preview');
+    if (!p) { previewText = previewMail = null; return; }
+    // 미리보기가 새로 떴거나 내용이 바뀐 때, 그때 마우스가 올라가 있던 줄의 메일이다.
+    if (p.textContent !== previewText) { previewText = p.textContent; previewMail = hoverMail; }
+    const h = previewMail && helpOf(previewMail.id, previewMail.folder);
+    if (h) summarize(h);
+    mount('hma-preview', h && h.summary ? HMA.ui.assist({ summary: h.summary, tip: null }, 'data-hma') : '', (el, check) => (check ? el.nextElementSibling === p : p.before(el)));
+  }
   function paintNative() {
     if (st.mode !== 'live') return;
+    paintPreview();
     const pm = pageMail();
     if (!pm) { dropEl('hma-assist'); dropEl('hma-replies'); return; }
     const h = helpOf(pm.id, pm.folder);
@@ -473,25 +495,29 @@
     paintNative();
   }
   // 보고 있는 메일 한 통을 다른 메일함으로 옮긴다. 알림 줄에서 바로 되돌릴 수 있다.
-  async function moveOne(id, to, name) {
-    const h = helps.get(id), m = findMail(id);
-    const from = (h && h.mail && h.mail.folderId) || (m && m.folderId) || 'INBOX';
+  // 메일을 한 메일함으로 옮긴다. 스팸메일함·휴지통으로 간 메일은 살펴볼 목록에서 빼고, 다른 메일함으로 간 메일은 자리만 바꿔 적는다.
+  async function moveMails(ids, to, name) {
+    const gone = to === 'SPAM' || to === 'TRASH', folders = {};
+    for (const id of ids) { const h = helps.get(id), m = findMail(id); folders[id] = (h && h.mail && h.mail.folderId) || (m && m.folderId) || 'INBOX'; }
     try {
-      if (st.mode === 'live') await HMA.api.move([id], to);
+      if (st.mode === 'live') await HMA.api.move(ids, to);
       st.lastDone = null;
-      st.lastMove = { ids: [id], folders: { [id]: from }, mails: mailsCache.filter((x) => x.id === id) };
-      mailsCache = mailsCache.filter((x) => x.id !== id);
-      if (h && h.mail) h.mail.folderId = to;
+      st.lastMove = { ids, folders, mails: gone ? mailsCache.filter((x) => ids.includes(x.id)) : [] };
+      if (gone) mailsCache = mailsCache.filter((x) => !ids.includes(x.id));
+      else for (const x of mailsCache) if (ids.includes(x.id)) x.folderId = to;
+      for (const id of ids) { const h = helps.get(id); if (h && h.mail) h.mail.folderId = to; }
       sessionStorage.removeItem(CACHE);
       if (st.data) reanalyze();
-      if (st.mail && st.mail.id === id) st.mail = null;
+      if (st.mail && ids.includes(st.mail.id)) st.mail = null;
       paintMenu(); paintView();
       // 다음 메일 읽기 화면에서 옮겼으면 목록으로 돌아간다.
-      const back = pageMail() && [...document.querySelectorAll('#mailViewer .viewer_header a, #mailViewer .viewer_header button')].find((e) => (e.textContent || '').trim() === '목록');
+      const pm = pageMail();
+      const back = pm && ids.includes(pm.id) && [...document.querySelectorAll('#mailViewer .viewer_header a, #mailViewer .viewer_header button')].find((e) => (e.textContent || '').trim() === '목록');
       if (back) back.click();
-      toast(`'${name}'(으)로 옮겼어요`, true);
+      toast(ids.length > 1 ? `${ids.length}통을 '${name}'(으)로 옮겼어요` : `'${name}'(으)로 옮겼어요`, true);
     } catch (e) { toast('옮기지 못했어요. ' + ((e && e.message) || '')); }
   }
+  const moveOne = (id, to, name) => moveMails([id], to, name);
 
   // ---------- 광고 치우기 ----------
   async function cleanAds() {
@@ -519,6 +545,7 @@
         for (const f of Object.keys(byFolder)) await HMA.api.move(byFolder[f], f);
       }
       mailsCache = mailsCache.concat(mv.mails);
+      for (const x of mailsCache) if (mv.folders[x.id]) x.folderId = mv.folders[x.id]; // 자리만 바꿔 적었던 메일
       for (const id of mv.ids) { const h = helps.get(id); if (h && h.mail) h.mail.folderId = mv.folders[id] || 'INBOX'; }
       st.lastMove = null;
       sessionStorage.removeItem(CACHE);
@@ -777,6 +804,13 @@
     else if (a === 'ics') exportIcs(ds.id);
     else if (a === 'ad-unsub') { ev.preventDefault(); const c = st.data && st.data.ads.campaigns.find((x) => x.key === ds.key); openUnsub(c && c.latestId); }
     else if (a === 'tip-unsub') openUnsub(ds.id);
+    else if (a === 'svc-tidy') { st.tidy = st.tidy === ds.key ? null : ds.key; paintView(); }
+    else if (a === 'svc-move') {
+      // 광고만 오는 곳의 메일을 한꺼번에 옮긴다. 프로모션함으로는 받은메일함에 있는 것만, 스팸메일함으로는 프로모션함에 있는 것까지.
+      const s = st.data && st.data.services.find((x) => x.domain === ds.key);
+      const ids = s ? (s.box.INBOX || []).concat(ds.to === 'SPAM' ? s.box.PROMOTION || [] : []) : [];
+      if (ids.length) moveMails(ids, ds.to, ds.name);
+    }
     else if (a === 'tip-move') moveOne(ds.id, ds.to, ds.name);
     else if (a === 'reply-pick') pickReply(+ds.i);
     else if (a === 'otp-copy') { const o = st.otp; if (o) { otpSeen.add(o.id); navigator.clipboard.writeText(o.code).then(() => toast('인증번호를 복사했어요'), () => toast('복사하지 못했어요. 번호는 ' + o.code)); st.otp = null; paintFloat(); } }
@@ -866,11 +900,13 @@
   document.addEventListener('click', (ev) => {
     if (st.open && ev.target.closest && ev.target.closest('.doc-gnb, .doc-header') && !ev.target.closest('#hma-menu')) closeView();
   }, true);
+  document.addEventListener('mouseover', trackHover, true);
   let lastHref = location.href;
   const tick = setInterval(() => {
     if (!alive()) {
       // 옛 코드는 화면에서 물러나고, 새로 고침을 안내한다.
       clearInterval(tick);
+      previewWatch.disconnect(); document.removeEventListener('mouseover', trackHover, true);
       const old = document.getElementById('hma-menu'); if (old) old.remove();
       document.body.classList.remove('hma-open');
       root.innerHTML = '<div style="position:fixed;right:24px;bottom:24px;z-index:2147483000;background:#333;color:#fff;font:13px/1.5 sans-serif;padding:12px 16px;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.2)">Agent 분류함이 업데이트됐어요. 이 페이지를 새로 고쳐 주세요.</div>';
